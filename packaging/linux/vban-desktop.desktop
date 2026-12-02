@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=VBAN Desktop
+Comment=Streams de audio VBAN en red local o internet
+Exec=/usr/bin/vban-tray
+Icon=vban-desktop
+Terminal=false
+Categories=AudioVideo;Audio;Network;
+StartupNotify=false

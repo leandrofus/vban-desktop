@@ -1,77 +1,121 @@
 # VBAN Desktop
 
-A lightweight desktop application to manage VBAN streams with a GUI and system tray integration. Built with **Python**, **PyQt5**, **pystray**, and **Pillow**.  
+Streams de audio [VBAN](https://vb-audio.com/Voicemeeter/vban.htm) para Linux (PipeWire) y Windows (WASAPI), escrito en Rust.
 
- ⚠️ **Currently, this application only supports Linux. Windows support is not yet implemented.**
+- **Recepción:** suena directo por los altavoces o salida elegida (en Linux también puede crear un micrófono virtual `VBAN <stream> (receive)`; en Windows se puede enviar a un cable virtual como VB-Cable).
+- **Envío:** captura lo que suena en una salida (loopback/monitor), un micrófono o, en Linux, una salida virtual `VBAN <stream> (send)`.
+- **Internet:** reordenado de paquetes, relleno de pérdidas con silencio, búfer configurable y compensación de deriva de reloj.
 
+## Instalación
 
+Descarga el instalador para tu sistema desde [Releases](https://github.com/leandrofus/vban-desktop/releases):
 
-## Features
+- **Debian / Ubuntu (`.deb`):** `sudo apt install ./vban-desktop_*_amd64.deb` — habilita e inicia el servicio de usuario `vband.service` automáticamente.
+- **Fedora / RHEL (`.rpm`):** `sudo dnf install ./vban-desktop-*.x86_64.rpm` — habilita e inicia `vband.service` automáticamente.
+- **Arch Linux (`.pkg.tar.zst`):** `sudo pacman -U ./vban-desktop-*.pkg.tar.zst` — habilita e inicia `vband.service` automáticamente.
+- **Windows (`-setup.exe`):** instala `vban-tray.exe` y `vband.exe`, abre el puerto UDP 6980 en el Firewall de Windows, configura el inicio automático en segundo plano y lo deja funcionando en la bandeja del sistema. También hay un `.zip` portable.
 
-- Run and stop a VBAN receiver (`vban_receptor`) from a desktop app.
-- Configure host, port, stream, and executable path via a GUI.
-- Minimized to system tray with a tray icon menu:
-  - Open configuration window
-  - Quit application
-- Simple configuration persistence via `vban_config.py`.
+### Compilar desde código fuente
 
-
-
-## Requirements
-
-- Python 3.8 or higher
-- Linux system
-- VBAN Receiver executable (`vban_receptor`) installed and accessible in your PATH.
-- Audio backend: `alsa`
-- Dependencies listed in `requirements.txt`:
-
-## Installation
-
-
-1. Clone this repository:
+Necesita [Rust](https://rustup.rs) 1.95 o posterior (y en Linux, PipeWire en ejecución):
 
 ```bash
-git clone https://github.com/leandrofus/vban-desktop.git
-cd vban-desktop
+# Debian / Ubuntu
+sudo apt install build-essential pkg-config libclang-dev libpipewire-0.3-dev libxkbcommon-x11-0
+# Fedora
+sudo dnf install gcc make pkgconf-pkg-config clang-devel pipewire-devel pipewire-utils libxkbcommon-x11
+
+cargo build --release
 ```
 
-2. (Optional) Create a virtual environment:
-```bash
-python -m venv venv
-source venv/bin/activate
-```
+El equipo que recibe debe permitir el puerto UDP 6980 (`sudo ufw allow 6980/udp` o
+`sudo firewall-cmd --add-port=6980/udp`).
 
-3. Install dependencies:
-```pip install -r requirements.txt```
+Para actualizar desde código fuente: `git pull && cargo build --release` y reinicia la aplicación.
 
-4. Configure VBAN path and settings in vban_config.py, or via the GUI.
-
-## Usage
-
-
-Run the application:
+## Uso con ventana
 
 ```bash
-python main.py
+./target/release/vban-tray
 ```
 
-* The application will start the VBAN receiver automatically.
+Abre la ventana y deja un icono en la bandeja. En GNOME el icono necesita la extensión AppIndicator;
+sin ella solo se abre la ventana, y al cerrarla se detiene el servicio que ella haya arrancado.
 
-* The tray icon allows quick access to configuration and quitting the app.
+- **Enviar:** elige qué capturar (lo que suena en una salida, un micrófono o la salida virtual VBAN),
+  el destino y el nombre del stream.
+- **Recibir:** los streams que llegan aparecen en "Llegando ahora"; pulsa "Recibir este" y elige la salida.
 
-* Any changes in the configuration window will restart the VBAN receiver.
+El medidor distingue entre no recibir nada, recibir silencio y recibir audio.
+
+## Uso por terminal
+
 ```bash
-git checkout -b feature/my-feature
-git push origin feature/my-feature
+vband &                                  # el servicio
+vband devices                            # salidas y micrófonos
+vband send mica --to 10.0.0.5 --monitor NOMBRE_DE_SALIDA
+vband receive mica --from 10.0.0.2 --output NOMBRE_DE_SALIDA --latency 150
+vband status                             # niveles, paquetes y streams entrantes
+vband remove send mica
+vband discover                           # equipos VBAN en la red local
 ```
-* Use Pull Requests to merge changes into main.
 
-## License
+(`vband` está en `./target/release/`.)
 
+## Configuración
 
-MIT License © 2025 Leandro Fusco
+- **Linux:** `~/.config/vban-desktop/config.toml`
+- **Windows:** `%APPDATA%\vban-desktop\config.toml`
 
-## Contact
+La escriben la ventana y los comandos; el servicio la relee sola.
 
+```toml
+name = "mi-equipo"
+port = 6980
 
-For questions or issues, reach out to Leandro Fusco or open an issue in the GitHub repository.
+[[receive]]
+stream = "mica"
+from = "192.168.1.20"   # vacío = acepta cualquier origen
+mode = "playback"       # "playback" (sonido) o "source" (micrófono virtual)
+output = ""             # nombre de la salida; vacío = predeterminada
+latency_ms = 60         # en internet, prueba 150-300
+
+[[send]]
+stream = "Escritorio"
+to = "192.168.1.20:6980"
+capture = ""            # vacío = salida virtual; "monitor:NOMBRE" o "source:NOMBRE"
+rate = 48000
+channels = 2
+format = "i16"          # u8, i16, i24, i32, f32, f64
+```
+
+## Por internet
+
+VBAN no tiene cifrado ni autenticación. Rellenar `from` filtra por IP, pero una IP se puede falsificar.
+Lo recomendable es una VPN (Tailscale, WireGuard). Sin ella hay que redirigir el puerto UDP en el router del receptor.
+El nombre puesto en `from` se resuelve al cargar la configuración; el de `to`, cada 30 segundos.
+
+## Compatibilidad
+
+| Parte de VBAN | Estado |
+|---|---|
+| Audio PCM: 8, 16, 24, 32 bits, float 32 y 64 | Sí |
+| Las 21 frecuencias de muestreo | Sí (el protocolo) |
+| Canales | Hasta 64 |
+| Identificación (PING0) | Sí |
+| Enteros de 10 y 12 bits | No: la especificación no define su empaquetado |
+| Códecs VBCA / VBCV | No |
+| Serial/MIDI, texto, chat, RT-Packet | Todavía no |
+
+## Desarrollo
+
+`cargo test` · `cargo clippy --all-targets`
+
+- `crates/vban-proto`: protocolo, reordenado y deriva (sin E/S)
+- `crates/vban-common`: configuración y estado
+- `crates/vband`: servicio (red, PipeWire en Linux y WASAPI en Windows)
+- `crates/vban-tray`: bandeja y ventana
+
+## Licencia
+
+MIT. Proyecto original en Python por Leandro Fusco.

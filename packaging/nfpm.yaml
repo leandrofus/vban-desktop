@@ -1,0 +1,59 @@
+name: vban-desktop
+arch: amd64
+platform: linux
+version: "${VERSION}"
+release: "1"
+section: sound
+priority: optional
+maintainer: "VBAN Desktop Contributors"
+description: |
+  VBAN audio streaming for Linux (PipeWire)
+  Send and receive VBAN audio streams over LAN or internet as PipeWire virtual devices.
+homepage: "https://github.com/leandrofus/vban-desktop"
+license: MIT
+
+contents:
+  - src: target/release/vband
+    dst: /usr/bin/vband
+    file_info:
+      mode: 0755
+  - src: target/release/vban-tray
+    dst: /usr/bin/vban-tray
+    file_info:
+      mode: 0755
+  - src: packaging/linux/vband.service
+    dst: /usr/lib/systemd/user/vband.service
+    file_info:
+      mode: 0644
+  - src: packaging/linux/vban-desktop.desktop
+    dst: /usr/share/applications/vban-desktop.desktop
+    file_info:
+      mode: 0644
+  - src: packaging/linux/vban-desktop.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/vban-desktop.svg
+    file_info:
+      mode: 0644
+  - src: README.md
+    dst: /usr/share/doc/vban-desktop/README.md
+    file_info:
+      mode: 0644
+
+scripts:
+  postinstall: packaging/linux/postinstall.sh
+  preremove: packaging/linux/preremove.sh
+
+overrides:
+  deb:
+    depends:
+      - libpipewire-0.3-0t64 | libpipewire-0.3-0
+      - libxkbcommon-x11-0
+  rpm:
+    depends:
+      - pipewire-libs
+      - libxkbcommon-x11
+  archlinux:
+    depends:
+      - pipewire
+      - libxkbcommon-x11
+    scripts:
+      postupgrade: packaging/linux/postinstall.sh

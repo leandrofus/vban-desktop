@@ -280,7 +280,25 @@ fn toggle_stream_from_tray(app: &AppHandle, id: &str) {
     }
 }
 
+/// WebKitGTK fails on some Wayland setups ("Error 71", "Failed to create GBM
+/// buffer"), so run through XWayland without the DMA-BUF renderer. Variables the
+/// user already set win. Must run before GTK starts.
+#[cfg(target_os = "linux")]
+fn apply_wayland_workarounds() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        return;
+    }
+    for (key, value) in [("GDK_BACKEND", "x11"), ("WEBKIT_DISABLE_DMABUF_RENDERER", "1")] {
+        if std::env::var_os(key).is_none() {
+            std::env::set_var(key, value);
+        }
+    }
+}
+
 fn main() {
+    #[cfg(target_os = "linux")]
+    apply_wayland_workarounds();
+
     let minimized = std::env::args().any(|a| a == "--minimized");
 
     let mut initial_daemon = Daemon::default();

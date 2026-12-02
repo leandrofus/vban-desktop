@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/vban-proto", "crates/vban-common", "crates/vband", "crates/vban-tray"]
+
+[workspace.package]
+edition = "2021"
+version = "0.2.0"
+license = "MIT"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+strip = true

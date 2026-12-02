@@ -1,28 +1,45 @@
-//! vband: VBAN streams as PipeWire virtual devices.
+//! vband: VBAN audio daemon (PipeWire on Linux, WASAPI on Windows).
 
+#[cfg(target_os = "linux")]
 mod audio;
 mod cli;
+#[cfg(target_os = "linux")]
 mod devices;
 mod net;
+#[cfg(windows)]
+mod windows;
 
+use std::path::PathBuf;
+use vban_common::config_path;
+
+#[cfg(target_os = "linux")]
 use std::cell::{Cell, RefCell};
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::path::Path;
+#[cfg(target_os = "linux")]
 use std::rc::Rc;
+#[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+#[cfg(target_os = "linux")]
 use std::sync::Arc;
+#[cfg(target_os = "linux")]
 use std::time::{Duration, SystemTime};
 
+#[cfg(target_os = "linux")]
 use pipewire as pw;
+#[cfg(target_os = "linux")]
 use vban_common::discover::info;
-use vban_common::{config_path, status_path, write_atomic, Config, Status, StreamStatus};
+#[cfg(target_os = "linux")]
+use vban_common::{status_path, write_atomic, Config, Status, StreamStatus};
+#[cfg(target_os = "linux")]
 use vban_proto::{ping, stream_name};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args.as_slice() {
-        [] => run(config_path()),
-        ["--config", path] => run(PathBuf::from(path)),
+        [] => run_service(config_path()),
+        ["--config", path] => run_service(PathBuf::from(path)),
         _ => cli::command(&args),
     };
     if let Err(e) = result {
@@ -31,21 +48,35 @@ fn main() {
     }
 }
 
+#[cfg(windows)]
+fn run_service(path: PathBuf) -> Result<(), String> {
+    windows::run(path)
+}
+
+#[cfg(target_os = "linux")]
+fn run_service(path: PathBuf) -> Result<(), String> {
+    run(path)
+}
+
+#[cfg(target_os = "linux")]
 enum Exit {
     Quit,
     Reload,
 }
 
+#[cfg(target_os = "linux")]
 fn modified(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
+#[cfg(target_os = "linux")]
 fn publish(status: &Status) {
     if let Ok(json) = serde_json::to_vec(status) {
         let _ = write_atomic(&status_path(), &json);
     }
 }
 
+#[cfg(target_os = "linux")]
 fn run(path: PathBuf) -> Result<(), String> {
     if !path.exists() {
         Config::default().save(&path)?;
@@ -73,6 +104,7 @@ fn run(path: PathBuf) -> Result<(), String> {
 }
 
 /// Sleeps two seconds while still honouring SIGINT/SIGTERM. True means quit.
+#[cfg(target_os = "linux")]
 fn wait_for_retry() -> Result<bool, String> {
     let mainloop = pw::main_loop::MainLoopRc::new(None).map_err(|e| e.to_string())?;
     let quit = Rc::new(Cell::new(false));
@@ -90,11 +122,13 @@ fn wait_for_retry() -> Result<bool, String> {
     Ok(quit.get())
 }
 
+#[cfg(target_os = "linux")]
 struct Stop {
     flag: Arc<AtomicBool>,
     threads: Vec<std::thread::JoinHandle<()>>,
 }
 
+#[cfg(target_os = "linux")]
 impl Drop for Stop {
     fn drop(&mut self) {
         self.flag.store(true, Relaxed);
@@ -105,6 +139,7 @@ impl Drop for Stop {
 }
 
 /// Run until the config changes, a signal arrives or PipeWire goes away.
+#[cfg(target_os = "linux")]
 fn session(cfg: &Config, path: &Path, stamp: Option<SystemTime>) -> Result<Exit, String> {
     let pwerr = |e: pw::Error| format!("PipeWire: {e}");
     let mainloop = pw::main_loop::MainLoopRc::new(None).map_err(pwerr)?;

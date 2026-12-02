@@ -1,0 +1,148 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.target_name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target_name: linux-x86_64
+          - os: windows-latest
+            target_name: windows-x86_64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libclang-dev libpipewire-0.3-dev libxkbcommon-x11-0
+
+      - name: Install nfpm (deb, rpm, pacman)
+        if: runner.os == 'Linux'
+        run: |
+          echo 'deb [trusted=yes] https://repo.goreleaser.com/apt/ /' | sudo tee /etc/apt/sources.list.d/goreleaser.list
+          sudo apt-get update
+          sudo apt-get install -y nfpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --workspace
+
+      - name: Build release binaries
+        run: cargo build --release --workspace
+
+      - name: Package Linux archive and installers (deb, rpm, pacman)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          # Fallback to Cargo.toml version for workflow_dispatch on branches
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          fi
+          export VERSION
+
+          mkdir -p release-out
+          STAGE="vban-desktop-${TAG}-linux-x86_64"
+          mkdir -p "${STAGE}"
+          cp target/release/vband target/release/vban-tray README.md packaging/linux/vband.service "${STAGE}/"
+          tar -czf "release-out/${STAGE}.tar.gz" "${STAGE}"
+
+          chmod +x packaging/linux/postinstall.sh packaging/linux/preremove.sh
+          nfpm pkg --config packaging/nfpm.yaml --packager deb --target release-out/
+          nfpm pkg --config packaging/nfpm.yaml --packager rpm --target release-out/
+          nfpm pkg --config packaging/nfpm.yaml --packager archlinux --target release-out/
+
+          (cd release-out && sha256sum * > SHA256SUMS-linux.txt)
+          ls -lh release-out/
+
+      - name: Package Windows archive and NSIS installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = $env:GITHUB_REF_NAME
+          $version = $tag -replace '^v', ''
+          if ($version -notmatch '^\d+\.\d+\.\d+') {
+            $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches.Groups[1].Value
+          }
+
+          New-Item -ItemType Directory -Force -Path release-out | Out-Null
+          $stage = "vban-desktop-$tag-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item target\release\vband.exe, target\release\vban-tray.exe, README.md -Destination $stage
+          Compress-Archive -Path $stage -DestinationPath "release-out\$stage.zip" -Force
+
+          $makensis = Get-Command makensis -ErrorAction SilentlyContinue
+          if (-not $makensis) {
+            if (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") {
+              $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+            } else {
+              choco install -y nsis
+              $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+            }
+          } else {
+            $makensis = $makensis.Source
+          }
+
+          $outInstaller = Join-Path (Resolve-Path release-out).Path "vban-desktop-$tag-windows-x86_64-setup.exe"
+          & $makensis "/DVERSION=$version" "/DOUTFILE=$outInstaller" "packaging\windows\installer.nsi"
+
+          Push-Location release-out
+          Get-ChildItem -File | ForEach-Object {
+            $hash = (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)"
+          } | Out-File -Encoding ascii "SHA256SUMS-windows.txt"
+          Get-ChildItem
+          Pop-Location
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target_name }}
+          path: release-out/*
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Merge SHA256SUMS
+        run: |
+          cat artifacts/SHA256SUMS-*.txt > artifacts/SHA256SUMS.txt
+          rm -f artifacts/SHA256SUMS-*.txt
+          ls -lh artifacts/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: artifacts/*

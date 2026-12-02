@@ -1,0 +1,12 @@
+[Unit]
+Description=VBAN Desktop audio daemon
+After=pipewire.service
+Wants=pipewire.service
+
+[Service]
+ExecStart=/usr/bin/vband
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

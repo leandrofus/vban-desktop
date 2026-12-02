@@ -94,7 +94,11 @@ fn choose(ui: &mut egui::Ui, id: (&str, usize), value: &mut String, options: &[(
 }
 
 fn capture_options(status: &Status) -> Vec<(String, String)> {
-    let mut options = vec![(String::new(), "Salida virtual VBAN (elígela en los ajustes de sonido)".to_string())];
+    #[cfg(windows)]
+    let default_label = "Lo que suena (salida predeterminada)".to_string();
+    #[cfg(not(windows))]
+    let default_label = "Salida virtual VBAN (elígela en los ajustes de sonido)".to_string();
+    let mut options = vec![(String::new(), default_label)];
     for d in &status.devices {
         options.push(match d.kind {
             DeviceKind::Output => (format!("monitor:{}", d.name), format!("Lo que suena en: {}", d.description)),
@@ -238,13 +242,14 @@ impl App {
                     row(ui, "Solo desde", |ui| {
                         ui.add(egui::TextEdit::singleline(&mut r.from).hint_text("cualquiera"));
                     });
+                    #[cfg(not(windows))]
                     row(ui, "Entregar como", |ui| {
                         ui.horizontal(|ui| {
                             ui.radio_value(&mut r.mode, ReceiveMode::Playback, "Sonido en una salida");
                             ui.radio_value(&mut r.mode, ReceiveMode::Source, "Micrófono virtual");
                         });
                     });
-                    if r.mode == ReceiveMode::Playback {
+                    if cfg!(windows) || r.mode == ReceiveMode::Playback {
                         row(ui, "Salida", |ui| choose(ui, ("output", i), &mut r.output, &outputs));
                     }
                     row(ui, "Búfer", |ui| {

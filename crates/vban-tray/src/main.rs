@@ -2,16 +2,26 @@
 //! talk to the daemon through its config and status files, so neither can stop audio
 //! by crashing.
 
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+#[cfg(windows)]
+mod tray_win;
 mod window;
 
 use std::path::PathBuf;
 use std::process::{Child, Command};
+#[cfg(target_os = "linux")]
 use std::sync::mpsc;
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
 use ksni::blocking::TrayMethods;
+#[cfg(target_os = "linux")]
 use ksni::menu::StandardItem;
-use vban_common::{read_status, Status};
+#[cfg(target_os = "linux")]
+use vban_common::read_status;
+use vban_common::Status;
 
 pub fn status_lines(status: Option<&Status>) -> Vec<String> {
     let Some(status) = status else {
@@ -43,16 +53,19 @@ pub fn translate(detail: &str) -> String {
         .replace("cannot resolve ", "no se puede resolver ")
 }
 
+#[cfg(target_os = "linux")]
 enum Action {
     Open,
     Quit,
 }
 
+#[cfg(target_os = "linux")]
 struct Tray {
     lines: Vec<String>,
     actions: mpsc::Sender<Action>,
 }
 
+#[cfg(target_os = "linux")]
 impl ksni::Tray for Tray {
     fn id(&self) -> String {
         "vban-desktop".into()
@@ -110,9 +123,10 @@ impl ksni::Tray for Tray {
     }
 }
 
-fn sibling(name: &str) -> PathBuf {
+pub(crate) fn sibling(name: &str) -> PathBuf {
+    let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     match std::env::current_exe() {
-        Ok(exe) if exe.with_file_name(name).exists() => exe.with_file_name(name),
+        Ok(exe) if exe.with_file_name(&name).exists() => exe.with_file_name(&name),
         _ => name.into(),
     }
 }
@@ -126,14 +140,21 @@ impl Daemon {
         if self.running() {
             return;
         }
-        match Command::new(sibling("vband")).spawn() {
+        let mut cmd = Command::new(sibling("vband"));
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        match cmd.spawn() {
             Ok(child) => self.0 = Some(child),
             Err(e) => eprintln!("no se pudo iniciar vband: {e}"),
         }
     }
 
     /// Also collects a finished child so it does not linger as a zombie.
-    fn running(&mut self) -> bool {
+    pub(crate) fn running(&mut self) -> bool {
         self.0.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)))
     }
 }
@@ -142,15 +163,30 @@ impl Drop for Daemon {
     fn drop(&mut self) {
         if self.running() {
             if let Some(child) = &mut self.0 {
-                // SIGTERM, so the daemon removes its nodes and status file itself.
-                let _ = Command::new("kill").arg(child.id().to_string()).status();
-                let _ = child.wait();
+                #[cfg(windows)]
+                {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = std::fs::remove_file(vban_common::status_path());
+                }
+                #[cfg(not(windows))]
+                {
+                    // SIGTERM, so the daemon removes its nodes and status file itself.
+                    let _ = Command::new("kill").arg(child.id().to_string()).status();
+                    let _ = child.wait();
+                }
             }
         }
     }
 }
 
-fn tray() -> Result<(), String> {
+#[cfg(windows)]
+fn tray(open_window: bool) -> Result<(), String> {
+    tray_win::run(open_window)
+}
+
+#[cfg(target_os = "linux")]
+fn tray(open_window: bool) -> Result<(), String> {
     let (actions, inbox) = mpsc::channel();
     let tray = Tray { lines: status_lines(read_status().as_ref()), actions };
     let handle = match tray.spawn() {
@@ -168,7 +204,7 @@ fn tray() -> Result<(), String> {
         daemon.start();
     }
     let open = || Command::new(sibling("vban-tray")).args(["window", "--no-start"]).spawn();
-    let mut window: Option<Child> = open().ok();
+    let mut window: Option<Child> = if open_window { open().ok() } else { None };
 
     loop {
         match inbox.recv_timeout(Duration::from_secs(1)) {
@@ -201,10 +237,11 @@ fn tray() -> Result<(), String> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        [] => tray(),
+        [] => tray(true),
+        ["--minimized"] => tray(false),
         ["window"] => window::run(true),
         ["window", "--no-start"] => window::run(false),
-        _ => Err("uso: vban-tray [window]".into()),
+        _ => Err("uso: vban-tray [--minimized | window]".into()),
     };
     if let Err(e) = result {
         eprintln!("{e}");

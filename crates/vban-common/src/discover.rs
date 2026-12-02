@@ -6,7 +6,14 @@ use std::time::{Duration, Instant};
 use vban_proto::{ping, Header, DEFAULT_PORT};
 
 pub fn hostname() -> String {
-    std::fs::read_to_string("/etc/hostname").unwrap_or_default().trim().to_string()
+    #[cfg(windows)]
+    {
+        std::env::var("COMPUTERNAME").unwrap_or_default().trim().to_string()
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::read_to_string("/etc/hostname").unwrap_or_default().trim().to_string()
+    }
 }
 
 pub fn info(name: &str, bit_type: u32) -> ping::Info {
@@ -19,7 +26,7 @@ pub fn info(name: &str, bit_type: u32) -> ping::Info {
         manufacturer: "vban-desktop".into(),
         application: "vband".into(),
         host: hostname(),
-        user: std::env::var("USER").unwrap_or_default(),
+        user: std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_default(),
     }
 }
 

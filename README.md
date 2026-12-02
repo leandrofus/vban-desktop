@@ -1,14 +1,23 @@
 # VBAN Desktop
 
-Streams de audio [VBAN](https://vb-audio.com/Voicemeeter/vban.htm) como dispositivos virtuales de PipeWire, escrito en Rust. Solo Linux.
+Streams de audio [VBAN](https://vb-audio.com/Voicemeeter/vban.htm) para Linux (PipeWire) y Windows (WASAPI), escrito en Rust.
 
-- **Recepción:** aparece un micrófono virtual `VBAN <stream> (receive)`, o suena directo por los altavoces.
-- **Envío:** aparece una salida virtual `VBAN <stream> (send)`; lo que se reproduzca en ella va a la red.
+- **Recepción:** suena directo por los altavoces o salida elegida (en Linux también puede crear un micrófono virtual `VBAN <stream> (receive)`; en Windows se puede enviar a un cable virtual como VB-Cable).
+- **Envío:** captura lo que suena en una salida (loopback/monitor), un micrófono o, en Linux, una salida virtual `VBAN <stream> (send)`.
 - **Internet:** reordenado de paquetes, relleno de pérdidas con silencio, búfer configurable y compensación de deriva de reloj.
 
 ## Instalación
 
-Necesita PipeWire en ejecución y [Rust](https://rustup.rs) 1.95 o posterior.
+Descarga el instalador para tu sistema desde [Releases](https://github.com/leandrofus/vban-desktop/releases):
+
+- **Debian / Ubuntu (`.deb`):** `sudo apt install ./vban-desktop_*_amd64.deb` — habilita e inicia el servicio de usuario `vband.service` automáticamente.
+- **Fedora / RHEL (`.rpm`):** `sudo dnf install ./vban-desktop-*.x86_64.rpm` — habilita e inicia `vband.service` automáticamente.
+- **Arch Linux (`.pkg.tar.zst`):** `sudo pacman -U ./vban-desktop-*.pkg.tar.zst` — habilita e inicia `vband.service` automáticamente.
+- **Windows (`-setup.exe`):** instala `vban-tray.exe` y `vband.exe`, abre el puerto UDP 6980 en el Firewall de Windows, configura el inicio automático en segundo plano y lo deja funcionando en la bandeja del sistema. También hay un `.zip` portable.
+
+### Compilar desde código fuente
+
+Necesita [Rust](https://rustup.rs) 1.95 o posterior (y en Linux, PipeWire en ejecución):
 
 ```bash
 # Debian / Ubuntu
@@ -22,7 +31,7 @@ cargo build --release
 El equipo que recibe debe permitir el puerto UDP 6980 (`sudo ufw allow 6980/udp` o
 `sudo firewall-cmd --add-port=6980/udp`).
 
-Para actualizar: `git pull && cargo build --release` y reinicia la aplicación.
+Para actualizar desde código fuente: `git pull && cargo build --release` y reinicia la aplicación.
 
 ## Uso con ventana
 
@@ -55,7 +64,10 @@ vband discover                           # equipos VBAN en la red local
 
 ## Configuración
 
-`~/.config/vban-desktop/config.toml`. La escriben la ventana y los comandos; el servicio la relee sola.
+- **Linux:** `~/.config/vban-desktop/config.toml`
+- **Windows:** `%APPDATA%\vban-desktop\config.toml`
+
+La escriben la ventana y los comandos; el servicio la relee sola.
 
 ```toml
 name = "mi-equipo"
@@ -101,7 +113,7 @@ El nombre puesto en `from` se resuelve al cargar la configuración; el de `to`, 
 
 - `crates/vban-proto`: protocolo, reordenado y deriva (sin E/S)
 - `crates/vban-common`: configuración y estado
-- `crates/vband`: servicio (red y PipeWire)
+- `crates/vband`: servicio (red, PipeWire en Linux y WASAPI en Windows)
 - `crates/vban-tray`: bandeja y ventana
 
 ## Licencia

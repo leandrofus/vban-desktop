@@ -7,7 +7,11 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use pipewire::channel::Sender;
+#[cfg(target_os = "linux")]
+pub type FormatSender = pipewire::channel::Sender<NewFormat>;
+#[cfg(not(target_os = "linux"))]
+pub type FormatSender = std::sync::mpsc::Sender<NewFormat>;
+
 use vban_common::{Config, Incoming, Receive, Status, MAX_CHANNELS};
 use vban_proto::jitter::Reorder;
 use vban_proto::{decode_audio, encode_audio, ping, AudioFormat, Header, SubProtocol, MAX_PACKET_LEN, SAMPLE_RATES};
@@ -118,7 +122,7 @@ pub fn receive_loop(
     socket: UdpSocket,
     mut streams: Vec<RxStream>,
     pong: Option<ping::Info>,
-    formats: Sender<NewFormat>,
+    formats: FormatSender,
     status: Shared,
     stop: Arc<AtomicBool>,
 ) {
@@ -218,7 +222,7 @@ fn on_audio(
     data: &[u8],
     from: SocketAddr,
     now: Instant,
-    formats: &Sender<NewFormat>,
+    formats: &FormatSender,
 ) {
     let mut samples = Vec::with_capacity(data.len());
     let Ok(fmt) = decode_audio(header, data, &mut samples) else {

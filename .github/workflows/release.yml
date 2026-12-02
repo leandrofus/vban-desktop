@@ -75,7 +75,7 @@ jobs:
           nfpm pkg --config packaging/nfpm.yaml --packager rpm --target release-out/
           nfpm pkg --config packaging/nfpm.yaml --packager archlinux --target release-out/
 
-          (cd release-out && sha256sum * > SHA256SUMS-linux.txt)
+          (cd release-out && sha256sum * > ../SHA256SUMS-linux.txt && mv ../SHA256SUMS-linux.txt .)
           ls -lh release-out/
 
       - name: Package Windows archive and NSIS installer
@@ -111,10 +111,12 @@ jobs:
           & $makensis "/DVERSION=$version" "/DOUTFILE=$outInstaller" "packaging\windows\installer.nsi"
 
           Push-Location release-out
-          Get-ChildItem -File | ForEach-Object {
-            $hash = (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower()
-            "$hash  $($_.Name)"
-          } | Out-File -Encoding ascii "SHA256SUMS-windows.txt"
+          $files = Get-ChildItem -File
+          $sums = foreach ($f in $files) {
+            $hash = (Get-FileHash $f.Name -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($f.Name)"
+          }
+          $sums | Out-File -Encoding ascii "SHA256SUMS-windows.txt"
           Get-ChildItem
           Pop-Location
 

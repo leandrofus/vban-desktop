@@ -55,5 +55,3 @@ overrides:
     depends:
       - pipewire
       - libxkbcommon-x11
-    scripts:
-      postupgrade: packaging/linux/postinstall.sh

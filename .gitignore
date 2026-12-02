@@ -1,1 +1,4 @@
 /target
+crates/vban-tray/gen
+crates/vban-tray/ui/node_modules
+crates/vban-tray/ui/dist

@@ -64,6 +64,7 @@ fn resolve(host: &str) -> Result<Vec<IpAddr>, String> {
 }
 
 pub struct RxStream {
+    pub index: usize,
     cfg: Receive,
     allowed: Vec<IpAddr>,
     source: Option<(SocketAddr, Instant)>,
@@ -76,9 +77,10 @@ pub struct RxStream {
 }
 
 impl RxStream {
-    pub fn new(cfg: &Receive, queue: rtrb::Producer<f32>, format: (u32, u16)) -> Result<Self, String> {
+    pub fn new(index: usize, cfg: &Receive, queue: rtrb::Producer<f32>, format: (u32, u16)) -> Result<Self, String> {
         let allowed = if cfg.from.is_empty() { Vec::new() } else { resolve(&cfg.from)? };
         Ok(Self {
+            index,
             reorder: new_reorder(cfg),
             cfg: cfg.clone(),
             allowed,
@@ -176,7 +178,7 @@ pub fn receive_loop(
                             }
                         }
                         match streams.iter().position(|s| s.accepts(&name, from, now)) {
-                            Some(i) => on_audio(&mut streams[i], i, &header, data, from, now, &formats),
+                            Some(i) => on_audio(&mut streams[i], &header, data, from, now, &formats),
                             None => {
                                 if unknown.len() < 32 && unknown.insert((name.clone(), from.ip())) {
                                     eprintln!("ignoring stream {name:?} from {}", from.ip());
@@ -200,16 +202,18 @@ pub fn receive_loop(
             let mut status = status.lock().unwrap_or_else(|e| e.into_inner());
             status.incoming = seen.values().map(|(i, _)| i.clone()).collect();
             status.incoming.sort_by(|a, b| (&a.stream, &a.from).cmp(&(&b.stream, &b.from)));
-            for (s, out) in streams.iter().zip(status.streams.iter_mut()) {
-                out.packets = s.base.0 + s.reorder.stats.received;
-                out.lost = s.base.1 + s.reorder.stats.lost;
-                out.active = s.source.is_some_and(|(_, t)| now.duration_since(t) <= SOURCE_TIMEOUT);
-                out.detail = match s.source {
-                    Some((from, t)) if now.duration_since(t) <= SOURCE_TIMEOUT => {
-                        format!("{} Hz, {} ch, from {}", s.format.0, s.format.1, from.ip())
-                    }
-                    _ => "waiting".into(),
-                };
+            for s in &streams {
+                if let Some(out) = status.streams.get_mut(s.index) {
+                    out.packets = s.base.0 + s.reorder.stats.received;
+                    out.lost = s.base.1 + s.reorder.stats.lost;
+                    out.active = s.source.is_some_and(|(_, t)| now.duration_since(t) <= SOURCE_TIMEOUT);
+                    out.detail = match s.source {
+                        Some((from, t)) if now.duration_since(t) <= SOURCE_TIMEOUT => {
+                            format!("{} Hz, {} ch, from {}", s.format.0, s.format.1, from.ip())
+                        }
+                        _ => "waiting".into(),
+                    };
+                }
             }
         }
     }
@@ -217,7 +221,6 @@ pub fn receive_loop(
 
 fn on_audio(
     s: &mut RxStream,
-    index: usize,
     header: &Header,
     data: &[u8],
     from: SocketAddr,
@@ -244,7 +247,7 @@ fn on_audio(
         }
         s.format_changed = Some(now);
         let (producer, consumer) = queue_for(fmt.rate, fmt.channels, s.cfg.latency_ms);
-        let msg = NewFormat { index, rate: fmt.rate, channels: fmt.channels, queue: consumer };
+        let msg = NewFormat { index: s.index, rate: fmt.rate, channels: fmt.channels, queue: consumer };
         if formats.send(msg).is_err() {
             return;
         }

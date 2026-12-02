@@ -367,53 +367,61 @@ fn session(cfg: &Config, path: &Path, stamp: Option<SystemTime>, quit: &Arc<Atom
     let mut levels: Vec<Level> = Vec::new();
     let new_level = || Arc::new(AtomicU32::new(0));
     let mut stop = Stop { flag: Arc::new(AtomicBool::new(false)), threads: Vec::new() };
-    let add_status = |label: String| {
+    let add_status = |label: String, enabled: bool| {
         let mut s = status.lock().unwrap_or_else(|e| e.into_inner());
-        s.streams.push(StreamStatus { label, detail: "waiting".into(), ..Default::default() });
+        let detail = if enabled { "waiting" } else { "disabled" }.into();
+        s.streams.push(StreamStatus { label, detail, enabled, ..Default::default() });
         s.streams.len() - 1
     };
 
     let mut nodes: Vec<Option<Node>> = Vec::new();
     let mut rx = Vec::new();
-    for r in &cfg.receive {
-        let (producer, consumer) = net::queue_for(48000, 2, r.latency_ms);
-        rx.push(net::RxStream::new(r, producer, (48000, 2))?);
+    for (idx, r) in cfg.receive.iter().enumerate() {
         let level = new_level();
-        let node = receive_node(r, 48000, 2, consumer, level.clone())?;
+        add_status(format!("receive {}", r.stream), r.enabled);
+        if r.enabled {
+            let (producer, consumer) = net::queue_for(48000, 2, r.latency_ms);
+            rx.push(net::RxStream::new(idx, r, producer, (48000, 2))?);
+            let node = receive_node(r, 48000, 2, consumer, level.clone())?;
+            nodes.push(Some(node));
+        } else {
+            nodes.push(None);
+        }
         levels.push(level);
-        nodes.push(Some(node));
-        add_status(format!("receive {}", r.stream));
     }
 
     let mut send_nodes = Vec::new();
     for s in &cfg.send {
-        let format = s.audio_format()?;
-        let (producer, consumer) = rtrb::RingBuffer::new(format.rate as usize / 2 * format.channels as usize);
-        let tx = net::TxStream {
-            name: stream_name(&s.stream),
-            target: s.target(),
-            format,
-            queue: consumer,
-            index: add_status(format!("send {}", s.stream)),
-        };
-        let sock = socket.try_clone().map_err(|e| e.to_string())?;
-        let (st, flag) = (status.clone(), stop.flag.clone());
-        let thread = std::thread::spawn(move || net::send_loop(sock, tx, st, flag));
-        let handle = thread.thread().clone();
-        stop.threads.push(thread);
         let level = new_level();
-        let node = send_node(s.capture()?, format.rate, format.channels, producer, handle, level.clone())?;
-        send_nodes.push(node);
+        let index = add_status(format!("send {}", s.stream), s.enabled);
+        if s.enabled {
+            let format = s.audio_format()?;
+            let (producer, consumer) = rtrb::RingBuffer::new(format.rate as usize / 2 * format.channels as usize);
+            let tx = net::TxStream {
+                name: stream_name(&s.stream),
+                target: s.target(),
+                format,
+                queue: consumer,
+                index,
+            };
+            let sock = socket.try_clone().map_err(|e| e.to_string())?;
+            let (st, flag) = (status.clone(), stop.flag.clone());
+            let thread = std::thread::spawn(move || net::send_loop(sock, tx, st, flag));
+            let handle = thread.thread().clone();
+            stop.threads.push(thread);
+            let node = send_node(s.capture()?, format.rate, format.channels, producer, handle, level.clone())?;
+            send_nodes.push(node);
+        }
         levels.push(level);
     }
 
     let (formats_tx, formats_rx) = mpsc::channel::<net::NewFormat>();
     let pong = cfg.discoverable.then(|| {
         let mut bits = 0;
-        if !cfg.receive.is_empty() {
+        if cfg.receive.iter().any(|r| r.enabled) {
             bits |= ping::TYPE_RECEPTOR;
         }
-        if !cfg.send.is_empty() {
+        if cfg.send.iter().any(|s| s.enabled) {
             bits |= ping::TYPE_TRANSMITTER;
         }
         info(&cfg.name, bits)

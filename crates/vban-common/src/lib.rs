@@ -46,6 +46,10 @@ pub enum ReceiveMode {
     Playback,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Receive {
@@ -57,6 +61,8 @@ pub struct Receive {
     pub output: String,
     /// Buffered audio. Raise it for internet links.
     pub latency_ms: u32,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
 }
 
 impl Default for Receive {
@@ -67,6 +73,7 @@ impl Default for Receive {
             mode: ReceiveMode::Playback,
             output: String::new(),
             latency_ms: 60,
+            enabled: true,
         }
     }
 }
@@ -84,6 +91,8 @@ pub struct Send {
     pub channels: u16,
     /// u8, i16, i24, i32, f32 or f64.
     pub format: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
 }
 
 impl Default for Send {
@@ -95,6 +104,7 @@ impl Default for Send {
             rate: 48000,
             channels: 2,
             format: "i16".into(),
+            enabled: true,
         }
     }
 }
@@ -260,6 +270,7 @@ pub struct Status {
 pub struct StreamStatus {
     pub label: String,
     pub detail: String,
+    pub enabled: bool,
     pub active: bool,
     pub packets: u64,
     pub lost: u64,

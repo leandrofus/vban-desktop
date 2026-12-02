@@ -11,7 +11,8 @@ const USAGE: &str = "usage:
   vband receive STREAM [--from IP] [--output NODE | --mic] [--latency MS]
   vband send STREAM --to HOST[:PORT] [--monitor NODE | --source NODE]
                     [--rate HZ] [--channels N] [--format i16]
-  vband remove receive|send STREAM";
+  vband remove receive|send STREAM
+  vband enable|disable receive|send STREAM";
 
 pub fn command(args: &[&str]) -> Result<(), String> {
     match args {
@@ -29,7 +30,7 @@ pub fn command(args: &[&str]) -> Result<(), String> {
             }
             eprintln!("{} device(s) answered", found.len());
         }
-        ["receive", ..] | ["send", ..] | ["remove", ..] => {
+        ["receive", ..] | ["send", ..] | ["remove", ..] | ["enable", ..] | ["disable", ..] => {
             let path = config_path();
             let mut config = if path.exists() { Config::load(&path)? } else { Config::default() };
             apply(&mut config, args)?;
@@ -91,6 +92,28 @@ fn apply(config: &mut Config, args: &[&str]) -> Result<(), String> {
                 config.send.retain(|x| x.stream != *stream);
             }
             if before == config.receive.len() + config.send.len() {
+                return Err(format!("no {kind} stream named {stream:?}"));
+            }
+        }
+        [action @ ("enable" | "disable"), kind @ ("receive" | "send"), stream] => {
+            let enabled = *action == "enable";
+            let mut found = false;
+            if *kind == "receive" {
+                for x in &mut config.receive {
+                    if x.stream == *stream {
+                        x.enabled = enabled;
+                        found = true;
+                    }
+                }
+            } else {
+                for x in &mut config.send {
+                    if x.stream == *stream {
+                        x.enabled = enabled;
+                        found = true;
+                    }
+                }
+            }
+            if !found {
                 return Err(format!("no {kind} stream named {stream:?}"));
             }
         }

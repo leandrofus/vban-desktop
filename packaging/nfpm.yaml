@@ -29,6 +29,10 @@ contents:
     dst: /usr/share/applications/vban-desktop.desktop
     file_info:
       mode: 0644
+  - src: packaging/linux/vban-desktop-autostart.desktop
+    dst: /etc/xdg/autostart/vban-desktop.desktop
+    file_info:
+      mode: 0644
   - src: packaging/linux/vban-desktop.svg
     dst: /usr/share/icons/hicolor/scalable/apps/vban-desktop.svg
     file_info:
@@ -46,12 +50,18 @@ overrides:
   deb:
     depends:
       - libpipewire-0.3-0t64 | libpipewire-0.3-0
-      - libxkbcommon-x11-0
+      - libwebkit2gtk-4.1-0
+      - libgtk-3-0t64 | libgtk-3-0
+      - libayatana-appindicator3-1 | libappindicator3-1
   rpm:
     depends:
       - pipewire-libs
-      - libxkbcommon-x11
+      - webkit2gtk4.1
+      - gtk3
+      - libappindicator-gtk3
   archlinux:
     depends:
       - pipewire
-      - libxkbcommon-x11
+      - webkit2gtk-4.1
+      - gtk3
+      - libappindicator-gtk3

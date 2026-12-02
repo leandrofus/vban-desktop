@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=VBAN Desktop
+Comment=Inicia el icono de bandeja y el servicio de audio VBAN
+Exec=/usr/bin/vban-tray --minimized
+Icon=vban-desktop
+Terminal=false
+Categories=AudioVideo;Audio;Network;
+X-GNOME-Autostart-enabled=true
+StartupNotify=false

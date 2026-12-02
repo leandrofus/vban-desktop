@@ -136,8 +136,8 @@ pub fn receive_node(
             let available = queue.slots();
             reader.read(out, available, || queue.pop().unwrap_or(0.0));
             meter(&level, out.iter().copied());
-            for (dst, s) in bytes.chunks_exact_mut(4).zip(out.iter()) {
-                dst.copy_from_slice(&s.to_le_bytes());
+            for (dst, s) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(out.iter()) {
+                *dst = s.to_le_bytes();
             }
             let chunk = data.chunk_mut();
             *chunk.offset_mut() = 0;
@@ -197,14 +197,14 @@ pub fn send_node(
             let Some(bytes) = data.data() else { return };
             let start = offset.min(bytes.len());
             let valid = &bytes[start..start + size.min(bytes.len() - start)];
-            let sample = |s: &[u8]| f32::from_le_bytes([s[0], s[1], s[2], s[3]]);
-            meter(&level, valid.chunks_exact(4).map(sample));
+            let sample = |s: &[u8; 4]| f32::from_le_bytes(*s);
+            meter(&level, valid.as_chunks::<4>().0.iter().map(sample));
             // Whole frames only; drop them if the network thread is stuck.
             for frame in valid.chunks_exact(4 * ch) {
                 if queue.slots() < ch {
                     break;
                 }
-                for s in frame.chunks_exact(4) {
+                for s in frame.as_chunks::<4>().0 {
                     let _ = queue.push(sample(s));
                 }
             }

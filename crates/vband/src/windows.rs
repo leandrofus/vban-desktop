@@ -296,13 +296,13 @@ fn send_node(
                     return;
                 };
                 let valid = &buf[..(read_frames as usize * frame_bytes).min(buf.len())];
-                let sample = |s: &[u8]| f32::from_le_bytes([s[0], s[1], s[2], s[3]]);
-                meter(&level, valid.chunks_exact(4).map(sample));
+                let sample = |s: &[u8; 4]| f32::from_le_bytes(*s);
+                meter(&level, valid.as_chunks::<4>().0.iter().map(sample));
                 for frame in valid.chunks_exact(frame_bytes) {
                     if queue.slots() < ch {
                         break;
                     }
-                    for s in frame.chunks_exact(4) {
+                    for s in frame.as_chunks::<4>().0 {
                         let _ = queue.push(sample(s));
                     }
                 }

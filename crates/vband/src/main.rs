@@ -1,22 +1,21 @@
 //! vband: VBAN streams as PipeWire virtual devices.
 
 mod audio;
+mod cli;
+mod devices;
 mod net;
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use pipewire as pw;
+use vban_common::discover::info;
 use vban_common::{config_path, status_path, write_atomic, Config, Status, StreamStatus};
-use vban_proto::{ping, stream_name, Header, DEFAULT_PORT};
-
-const USAGE: &str = "usage:
-  vband [--config FILE]      run the daemon
-  vband discover [HOST[:PORT]]   list VBAN devices (default: LAN broadcast)";
+use vban_proto::{ping, stream_name};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -24,58 +23,12 @@ fn main() {
     let result = match args.as_slice() {
         [] => run(config_path()),
         ["--config", path] => run(PathBuf::from(path)),
-        ["discover"] => discover(&format!("255.255.255.255:{DEFAULT_PORT}")),
-        ["discover", to] => discover(&vban_common::Send { to: to.to_string(), ..Default::default() }.target()),
-        _ => Err(USAGE.into()),
+        _ => cli::command(&args),
     };
     if let Err(e) = result {
         eprintln!("{e}");
         std::process::exit(1);
     }
-}
-
-fn hostname() -> String {
-    std::fs::read_to_string("/etc/hostname").unwrap_or_default().trim().to_string()
-}
-
-fn info(name: &str, bit_type: u32) -> ping::Info {
-    ping::Info {
-        bit_type: bit_type | ping::TYPE_VIRTUAL_DEVICE,
-        features: ping::FEATURE_AUDIO,
-        preferred_rate: 48000,
-        version: [0, 2, 0, 0],
-        device: name.into(),
-        manufacturer: "vban-desktop".into(),
-        application: "vband".into(),
-        host: hostname(),
-        user: std::env::var("USER").unwrap_or_default(),
-    }
-}
-
-fn discover(to: &str) -> Result<(), String> {
-    let err = |e: std::io::Error| e.to_string();
-    let socket = std::net::UdpSocket::bind("0.0.0.0:0").map_err(err)?;
-    socket.set_broadcast(true).map_err(err)?;
-    socket.set_read_timeout(Some(Duration::from_millis(100))).map_err(err)?;
-    let request = ping::encode(false, std::process::id(), &info("discover", 0));
-    socket.send_to(&request, to).map_err(err)?;
-    let end = Instant::now() + Duration::from_secs(2);
-    let mut buf = [0u8; 1500];
-    let mut found = 0;
-    while Instant::now() < end {
-        let Ok((len, from)) = socket.recv_from(&mut buf) else {
-            continue;
-        };
-        let Ok((h, d)) = Header::parse(&buf[..len]) else {
-            continue;
-        };
-        if let Some(p) = ping::parse(&h, d).filter(|p| p.reply && p.id == std::process::id()) {
-            found += 1;
-            println!("{from}\t{}\t{}\t{}", p.info.host, p.info.application, p.info.device);
-        }
-    }
-    eprintln!("{found} device(s) answered");
-    Ok(())
 }
 
 enum Exit {
@@ -108,7 +61,7 @@ fn run(path: PathBuf) -> Result<(), String> {
             // Wait for the problem to go away (bad config, port taken, no PipeWire).
             Err(e) => {
                 eprintln!("{e}");
-                publish(&Status { error: Some(e), streams: Vec::new() });
+                publish(&Status { error: Some(e), ..Default::default() });
                 if wait_for_retry()? {
                     break;
                 }
@@ -175,12 +128,15 @@ fn session(cfg: &Config, path: &Path, stamp: Option<SystemTime>) -> Result<Exit,
     let core = context.connect_rc(None).map_err(pwerr)?;
     let socket = net::bind(cfg)?;
 
-    let status: net::Shared = Arc::new(Mutex::new(Vec::new()));
+    let status = net::Shared::default();
+    // One meter per status entry, same order.
+    let mut levels: Vec<audio::Level> = Vec::new();
+    let new_level = || Arc::new(AtomicU32::new(0));
     let mut stop = Stop { flag: Arc::new(AtomicBool::new(false)), threads: Vec::new() };
     let add_status = |label: String| {
         let mut s = status.lock().unwrap_or_else(|e| e.into_inner());
-        s.push(StreamStatus { label, detail: "waiting".into(), ..Default::default() });
-        s.len() - 1
+        s.streams.push(StreamStatus { label, detail: "waiting".into(), ..Default::default() });
+        s.streams.len() - 1
     };
 
     // Receive streams come first so their status index equals their config index.
@@ -189,7 +145,9 @@ fn session(cfg: &Config, path: &Path, stamp: Option<SystemTime>) -> Result<Exit,
     for r in &cfg.receive {
         let (producer, consumer) = net::queue_for(48000, 2, r.latency_ms);
         rx.push(net::RxStream::new(r, producer, (48000, 2))?);
-        let node = audio::receive_node(&core, &r.stream, r.mode, 48000, 2, r.latency_ms, consumer).map_err(pwerr)?;
+        let level = new_level();
+        let node = audio::receive_node(&core, r, 48000, 2, consumer, level.clone()).map_err(pwerr)?;
+        levels.push(level);
         nodes.borrow_mut().push(Some(node));
         add_status(format!("receive {}", r.stream));
     }
@@ -210,18 +168,30 @@ fn session(cfg: &Config, path: &Path, stamp: Option<SystemTime>) -> Result<Exit,
         let thread = std::thread::spawn(move || net::send_loop(sock, tx, st, flag));
         let handle = thread.thread().clone();
         stop.threads.push(thread);
-        send_nodes
-            .push(audio::send_node(&core, &s.stream, format.rate, format.channels, producer, handle).map_err(pwerr)?);
+        let level = new_level();
+        let node = audio::send_node(
+            &core,
+            &s.stream,
+            s.capture()?,
+            format.rate,
+            format.channels,
+            producer,
+            handle,
+            level.clone(),
+        );
+        send_nodes.push(node.map_err(pwerr)?);
+        levels.push(level);
     }
 
     let (formats_tx, formats_rx) = pw::channel::channel::<net::NewFormat>();
     let _formats = formats_rx.attach(mainloop.loop_(), {
         let (core, nodes, receive) = (core.clone(), nodes.clone(), cfg.receive.clone());
+        let levels = levels.clone();
         move |f: net::NewFormat| {
             let r = &receive[f.index];
             let mut nodes = nodes.borrow_mut();
             nodes[f.index] = None; // remove the old node before reusing its name
-            match audio::receive_node(&core, &r.stream, r.mode, f.rate, f.channels, r.latency_ms, f.queue) {
+            match audio::receive_node(&core, r, f.rate, f.channels, f.queue, levels[f.index].clone()) {
                 Ok(n) => nodes[f.index] = Some(n),
                 Err(e) => eprintln!("cannot create node for {}: {e}", r.stream),
             }
@@ -257,18 +227,27 @@ fn session(cfg: &Config, path: &Path, stamp: Option<SystemTime>) -> Result<Exit,
         })
         .register();
 
+    let registry = core.get_registry().map_err(pwerr)?;
+    let devices = devices::Devices::default();
+    let _registry_listener = devices.watch(&registry);
+
     let timer = mainloop.loop_().add_timer({
         let (finish, status, path) = (finish.clone(), status.clone(), path.to_path_buf());
+        let devices = devices.clone();
         move |_| {
-            let streams = status.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            publish(&Status { error: None, streams });
+            let mut now = status.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            for (s, level) in now.streams.iter_mut().zip(&levels) {
+                s.level = f32::from_bits(level.swap(0, Relaxed));
+            }
+            now.devices = devices.list();
+            publish(&now);
             if modified(&path) != stamp {
                 finish(Ok(Exit::Reload));
             }
         }
     });
-    let second = Duration::from_secs(1);
-    timer.update_timer(Some(second), Some(second)).into_result().map_err(|e| e.to_string())?;
+    let tick = Duration::from_millis(200);
+    timer.update_timer(Some(tick), Some(tick)).into_result().map_err(|e| e.to_string())?;
 
     eprintln!("listening on UDP {}:{}", cfg.bind, cfg.port);
     mainloop.run();

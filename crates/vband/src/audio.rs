@@ -1,13 +1,27 @@
 //! PipeWire nodes. The process callbacks run on the realtime thread: they never
 //! lock or allocate, and talk to the network threads only through ring buffers.
 
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::Arc;
+
 use pipewire as pw;
 use pw::core::CoreRc;
 use pw::properties::properties;
 use pw::spa;
 use pw::stream::{StreamFlags, StreamListener, StreamRc};
-use vban_common::ReceiveMode;
+use vban_common::{Capture, Receive, ReceiveMode};
 use vban_proto::jitter::DriftReader;
+
+/// Peak since last read, stored as f32 bits. Bit order matches numeric order for
+/// non-negative floats, so `fetch_max` works without locking.
+pub type Level = Arc<AtomicU32>;
+
+fn meter(level: &Level, samples: impl Iterator<Item = f32>) {
+    let peak = samples.fold(0f32, |m, s| m.max(s.abs()));
+    if peak.is_finite() {
+        level.fetch_max(peak.to_bits(), Relaxed);
+    }
+}
 
 /// Dropping this removes the node.
 pub struct Node {
@@ -75,13 +89,13 @@ fn node_name(kind: &str, stream: &str) -> String {
 /// Node that plays the audio arriving from the network.
 pub fn receive_node(
     core: &CoreRc,
-    stream_name: &str,
-    mode: ReceiveMode,
+    cfg: &Receive,
     rate: u32,
     channels: u16,
-    latency_ms: u32,
     mut queue: rtrb::Consumer<f32>,
+    level: Level,
 ) -> Result<Node, pw::Error> {
+    let (stream_name, mode, latency_ms) = (cfg.stream.as_str(), cfg.mode, cfg.latency_ms);
     let name = node_name("receive", stream_name);
     let description = format!("VBAN {stream_name} (receive)");
     let mut props = properties! {
@@ -93,6 +107,9 @@ pub fn receive_node(
     match mode {
         ReceiveMode::Source => props.insert("media.class", "Audio/Source"),
         ReceiveMode::Playback => props.insert("media.category", "Playback"),
+    }
+    if mode == ReceiveMode::Playback && !cfg.output.is_empty() {
+        props.insert("target.object", cfg.output.as_str());
     }
     let stream = StreamRc::new(core.clone(), &name, props)?;
 
@@ -118,6 +135,7 @@ pub fn receive_node(
             let out = &mut scratch[..frames * ch];
             let available = queue.slots();
             reader.read(out, available, || queue.pop().unwrap_or(0.0));
+            meter(&level, out.iter().copied());
             for (dst, s) in bytes.chunks_exact_mut(4).zip(out.iter()) {
                 dst.copy_from_slice(&s.to_le_bytes());
             }
@@ -132,56 +150,68 @@ pub fn receive_node(
     Ok(Node { _listener: Box::new(listener) as Box<StreamListener<_>>, _stream: stream })
 }
 
-/// Virtual speaker: whatever applications play into it is sent to the network.
+/// Takes audio for the network from a virtual output, another output's monitor or
+/// a microphone.
+#[allow(clippy::too_many_arguments)]
 pub fn send_node(
     core: &CoreRc,
     stream_name: &str,
+    capture: Capture<'_>,
     rate: u32,
     channels: u16,
     mut queue: rtrb::Producer<f32>,
     sender: std::thread::Thread,
+    level: Level,
 ) -> Result<Node, pw::Error> {
     let name = node_name("send", stream_name);
     let description = format!("VBAN {stream_name} (send)");
-    let stream = StreamRc::new(
-        core.clone(),
-        &name,
-        properties! {
-            "media.type" => "Audio",
-            "media.class" => "Audio/Sink",
-            "node.name" => name.as_str(),
-            "node.description" => description.as_str(),
-            "node.latency" => format!("{}/{rate}", rate / 200),
-        },
-    )?;
+    let mut props = properties! {
+        "media.type" => "Audio",
+        "node.name" => name.as_str(),
+        "node.description" => description.as_str(),
+        "node.latency" => format!("{}/{rate}", rate / 200),
+    };
+    match capture {
+        Capture::VirtualSink => props.insert("media.class", "Audio/Sink"),
+        Capture::Monitor(target) | Capture::Source(target) => {
+            props.insert("media.category", "Capture");
+            props.insert("target.object", target);
+            // If the chosen device is missing, never fall back to another one:
+            // that could put a microphone on the network unasked.
+            props.insert("node.dont-reconnect", "true");
+            props.insert("node.dont-fallback", "true");
+            if matches!(capture, Capture::Monitor(_)) {
+                props.insert("stream.capture.sink", "true");
+            }
+        }
+    }
+    let stream = StreamRc::new(core.clone(), &name, props)?;
     let ch = channels as usize;
     let listener = stream
         .add_local_listener_with_user_data(())
         .process(move |stream, _| {
-            let Some(mut buffer) = stream.dequeue_buffer() else {
-                return;
-            };
-            let Some(data) = buffer.datas_mut().first_mut() else {
-                return;
-            };
+            let Some(mut buffer) = stream.dequeue_buffer() else { return };
+            let Some(data) = buffer.datas_mut().first_mut() else { return };
             let offset = data.chunk().offset() as usize;
             let size = data.chunk().size() as usize;
             let Some(bytes) = data.data() else { return };
             let start = offset.min(bytes.len());
             let valid = &bytes[start..start + size.min(bytes.len() - start)];
+            let sample = |s: &[u8]| f32::from_le_bytes([s[0], s[1], s[2], s[3]]);
+            meter(&level, valid.chunks_exact(4).map(sample));
             // Whole frames only; drop them if the network thread is stuck.
             for frame in valid.chunks_exact(4 * ch) {
                 if queue.slots() < ch {
                     break;
                 }
                 for s in frame.chunks_exact(4) {
-                    let _ = queue.push(f32::from_le_bytes([s[0], s[1], s[2], s[3]]));
+                    let _ = queue.push(sample(s));
                 }
             }
             sender.unpark();
         })
         .register()?;
 
-    connect(&stream, spa::utils::Direction::Input, false, rate, channels)?;
+    connect(&stream, spa::utils::Direction::Input, capture != Capture::VirtualSink, rate, channels)?;
     Ok(Node { _listener: Box::new(listener), _stream: stream })
 }

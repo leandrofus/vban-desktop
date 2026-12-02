@@ -3726,7 +3726,6 @@ version = "0.2.0"
 dependencies = [
  "eframe",
  "ksni",
- "serde_json",
  "vban-common",
  "vban-proto",
 ]

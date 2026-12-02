@@ -1,4 +1,4 @@
-//! Tray icon (`vban-tray`) and configuration window (`vban-tray config`). Both only
+//! Tray icon (`vban-tray`) and application window (`vban-tray window`). Both only
 //! talk to the daemon through its config and status files, so neither can stop audio
 //! by crashing.
 
@@ -7,21 +7,11 @@ mod window;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::sync::mpsc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use ksni::blocking::TrayMethods;
 use ksni::menu::StandardItem;
-use vban_common::{status_path, Status};
-
-pub fn read_status() -> Option<Status> {
-    let path = status_path();
-    // The daemon rewrites it every second, so an old file means it is gone.
-    let age = SystemTime::now().duration_since(std::fs::metadata(&path).ok()?.modified().ok()?);
-    if age.unwrap_or_default() > Duration::from_secs(4) {
-        return None;
-    }
-    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
-}
+use vban_common::{read_status, Status};
 
 pub fn status_lines(status: Option<&Status>) -> Vec<String> {
     let Some(status) = status else {
@@ -36,14 +26,25 @@ pub fn status_lines(status: Option<&Status>) -> Vec<String> {
         .map(|s| {
             let (kind, name) = s.label.split_once(' ').unwrap_or(("", &s.label));
             let (kind, bad) = if kind == "send" { ("Envío", "fallidos") } else { ("Recepción", "perdidos") };
-            let detail = if s.detail == "waiting" { "esperando" } else { &s.detail };
+            let detail = if s.detail == "waiting" { "esperando".into() } else { translate(&s.detail) };
             format!("{kind} {name}: {detail} ({} paquetes, {} {bad})", s.packets, s.lost)
         })
         .collect()
 }
 
+/// The service reports in English, for the command line.
+pub fn translate(detail: &str) -> String {
+    if detail == "waiting" {
+        return String::new();
+    }
+    detail
+        .replace(" ch, from ", " canales, desde ")
+        .replace(" ch, to ", " canales, hacia ")
+        .replace("cannot resolve ", "no se puede resolver ")
+}
+
 enum Action {
-    Configure,
+    Open,
     Quit,
 }
 
@@ -87,9 +88,9 @@ impl ksni::Tray for Tray {
         menu.push(ksni::MenuItem::Separator);
         menu.push(
             StandardItem {
-                label: "Configurar…".into(),
+                label: "Abrir VBAN…".into(),
                 activate: Box::new(|t: &mut Self| {
-                    let _ = t.actions.send(Action::Configure);
+                    let _ = t.actions.send(Action::Open);
                 }),
                 ..Default::default()
             }
@@ -116,39 +117,75 @@ fn sibling(name: &str) -> PathBuf {
     }
 }
 
+/// The service, when this process is the one that started it. Dropping stops it.
+#[derive(Default)]
+pub struct Daemon(Option<Child>);
+
+impl Daemon {
+    pub fn start(&mut self) {
+        if self.running() {
+            return;
+        }
+        match Command::new(sibling("vband")).spawn() {
+            Ok(child) => self.0 = Some(child),
+            Err(e) => eprintln!("no se pudo iniciar vband: {e}"),
+        }
+    }
+
+    /// Also collects a finished child so it does not linger as a zombie.
+    fn running(&mut self) -> bool {
+        self.0.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)))
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        if self.running() {
+            if let Some(child) = &mut self.0 {
+                // SIGTERM, so the daemon removes its nodes and status file itself.
+                let _ = Command::new("kill").arg(child.id().to_string()).status();
+                let _ = child.wait();
+            }
+        }
+    }
+}
+
 fn tray() -> Result<(), String> {
     let (actions, inbox) = mpsc::channel();
-    let handle = Tray { lines: status_lines(read_status().as_ref()), actions }
-        .spawn()
-        .map_err(|e| format!("no se pudo crear el icono de bandeja: {e}"))?;
-
-    // Start the daemon unless one is already running (for example from systemd).
-    let mut daemon: Option<Child> = match read_status() {
-        Some(_) => None,
-        None => Some(Command::new(sibling("vband")).spawn().map_err(|e| format!("no se pudo iniciar vband: {e}"))?),
+    let tray = Tray { lines: status_lines(read_status().as_ref()), actions };
+    let handle = match tray.spawn() {
+        Ok(handle) => handle,
+        // Plain GNOME has no tray: the window alone is still a complete application.
+        Err(e) => {
+            eprintln!("sin icono de bandeja ({e}); abro la ventana");
+            return window::run(true);
+        }
     };
-    let mut window: Option<Child> = None;
+
+    // Start the service unless one is already running (for example from systemd).
+    let mut daemon = Daemon::default();
+    if read_status().is_none() {
+        daemon.start();
+    }
+    let open = || Command::new(sibling("vban-tray")).args(["window", "--no-start"]).spawn();
+    let mut window: Option<Child> = open().ok();
 
     loop {
         match inbox.recv_timeout(Duration::from_secs(1)) {
-            Ok(Action::Configure) => {
-                let open = window.as_mut().is_some_and(|w| matches!(w.try_wait(), Ok(None)));
-                if !open {
-                    match Command::new(sibling("vban-tray")).arg("config").spawn() {
+            Ok(Action::Open) => {
+                if !window.as_mut().is_some_and(|w| matches!(w.try_wait(), Ok(None))) {
+                    match open() {
                         Ok(child) => window = Some(child),
-                        Err(e) => eprintln!("no se pudo abrir la configuración: {e}"),
+                        Err(e) => eprintln!("no se pudo abrir la ventana: {e}"),
                     }
                 }
             }
             Ok(Action::Quit) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                // Collect finished children so they do not linger as zombies.
                 if let Some(w) = &mut window {
                     let _ = w.try_wait();
                 }
-                if let Some(d) = &mut daemon {
-                    let _ = d.try_wait();
-                }
+                daemon.running();
                 let lines = status_lines(read_status().as_ref());
                 if handle.update(|t| t.lines = lines).is_none() {
                     break;
@@ -157,22 +194,17 @@ fn tray() -> Result<(), String> {
         }
     }
 
-    if let Some(mut d) = daemon {
-        // SIGTERM, so the daemon removes its nodes and status file itself.
-        if matches!(d.try_wait(), Ok(None)) {
-            let _ = Command::new("kill").arg(d.id().to_string()).status();
-        }
-        let _ = d.wait();
-    }
     handle.shutdown().wait();
     Ok(())
 }
 
 fn main() {
-    let result = match std::env::args().nth(1).as_deref() {
-        None => tray(),
-        Some("config") => window::run(),
-        _ => Err("uso: vban-tray [config]".into()),
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        [] => tray(),
+        ["window"] => window::run(true),
+        ["window", "--no-start"] => window::run(false),
+        _ => Err("uso: vban-tray [window]".into()),
     };
     if let Err(e) = result {
         eprintln!("{e}");

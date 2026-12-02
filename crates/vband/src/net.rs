@@ -1,6 +1,6 @@
 //! UDP side: one receive thread for the shared socket and one thread per send stream.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -8,14 +8,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use pipewire::channel::Sender;
-use vban_common::{Config, Receive, StreamStatus, MAX_CHANNELS};
+use vban_common::{Config, Incoming, Receive, Status, MAX_CHANNELS};
 use vban_proto::jitter::Reorder;
-use vban_proto::{decode_audio, encode_audio, ping, AudioFormat, Header, SubProtocol, MAX_PACKET_LEN};
+use vban_proto::{decode_audio, encode_audio, ping, AudioFormat, Header, SubProtocol, MAX_PACKET_LEN, SAMPLE_RATES};
 
 /// A source that is silent this long loses its claim on a stream.
 const SOURCE_TIMEOUT: Duration = Duration::from_secs(2);
 
-pub type Shared = Arc<Mutex<Vec<StreamStatus>>>;
+pub type Shared = Arc<Mutex<Status>>;
+
+const PUBLISH: Duration = Duration::from_millis(200);
 
 /// Asks the audio loop to (re)create the node of one receive stream.
 pub struct NewFormat {
@@ -123,6 +125,7 @@ pub fn receive_loop(
     // One byte larger than the maximum, so oversized datagrams are detected.
     let mut buf = [0u8; MAX_PACKET_LEN + 1];
     let mut unknown = HashSet::new();
+    let mut seen: HashMap<(String, IpAddr), (Incoming, Instant)> = HashMap::new();
     let mut published = Instant::now();
     let mut last_pong = Instant::now() - Duration::from_secs(1);
 
@@ -153,6 +156,21 @@ pub fn receive_loop(
                     }
                     SubProtocol::Audio => {
                         let name = header.name_str();
+                        let accepted = streams.iter().any(|s| s.accepts(&name, from, now));
+                        let key = (name.clone(), from.ip().to_canonical());
+                        // Bounded: anyone on the network can invent stream names.
+                        if seen.len() < 32 || seen.contains_key(&key) {
+                            if let Some(&rate) = SAMPLE_RATES.get((header.format_sr & 0x1F) as usize) {
+                                let entry = Incoming {
+                                    stream: key.0.clone(),
+                                    from: key.1.to_string(),
+                                    rate,
+                                    channels: header.format_nbc as u16 + 1,
+                                    accepted,
+                                };
+                                seen.insert(key, (entry, now));
+                            }
+                        }
                         match streams.iter().position(|s| s.accepts(&name, from, now)) {
                             Some(i) => on_audio(&mut streams[i], i, &header, data, from, now, &formats),
                             None => {
@@ -172,12 +190,16 @@ pub fn receive_loop(
             s.reorder.poll(now, &mut |x| enqueue(queue, x));
         }
 
-        if now.duration_since(published) >= Duration::from_millis(500) {
+        if now.duration_since(published) >= PUBLISH {
             published = now;
+            seen.retain(|_, (_, t)| now.duration_since(*t) <= SOURCE_TIMEOUT);
             let mut status = status.lock().unwrap_or_else(|e| e.into_inner());
-            for (s, out) in streams.iter().zip(status.iter_mut()) {
+            status.incoming = seen.values().map(|(i, _)| i.clone()).collect();
+            status.incoming.sort_by(|a, b| (&a.stream, &a.from).cmp(&(&b.stream, &b.from)));
+            for (s, out) in streams.iter().zip(status.streams.iter_mut()) {
                 out.packets = s.base.0 + s.reorder.stats.received;
                 out.lost = s.base.1 + s.reorder.stats.lost;
+                out.active = s.source.is_some_and(|(_, t)| now.duration_since(t) <= SOURCE_TIMEOUT);
                 out.detail = match s.source {
                     Some((from, t)) if now.duration_since(t) <= SOURCE_TIMEOUT => {
                         format!("{} Hz, {} ch, from {}", s.format.0, s.format.1, from.ip())
@@ -248,6 +270,7 @@ pub fn send_loop(socket: UdpSocket, mut tx: TxStream, status: Shared, stop: Arc<
     let mut addr: Option<SocketAddr> = None;
     let mut resolved: Option<Instant> = None;
     let mut published = Instant::now();
+    let mut last_sent = 0;
 
     while !stop.load(Relaxed) {
         // Resolve again periodically so dynamic DNS keeps working.
@@ -270,9 +293,11 @@ pub fn send_loop(socket: UdpSocket, mut tx: TxStream, status: Shared, stop: Arc<
             }
             frame = frame.wrapping_add(1);
         }
-        if published.elapsed() >= Duration::from_millis(500) {
+        if published.elapsed() >= PUBLISH {
             published = Instant::now();
-            if let Some(out) = status.lock().unwrap_or_else(|e| e.into_inner()).get_mut(tx.index) {
+            if let Some(out) = status.lock().unwrap_or_else(|e| e.into_inner()).streams.get_mut(tx.index) {
+                out.active = sent > last_sent;
+                last_sent = sent;
                 out.packets = sent;
                 out.lost = failed;
                 out.detail = match addr {

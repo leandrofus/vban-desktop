@@ -1,5 +1,7 @@
 //! Configuration and status files shared by the daemon and the tray.
 
+pub mod discover;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -28,7 +30,7 @@ impl Default for Config {
             bind: "0.0.0.0".into(),
             port: DEFAULT_PORT,
             discoverable: true,
-            receive: vec![Receive::default()],
+            receive: Vec::new(),
             send: Vec::new(),
         }
     }
@@ -38,9 +40,9 @@ impl Default for Config {
 #[serde(rename_all = "lowercase")]
 pub enum ReceiveMode {
     /// A virtual microphone other applications can record from.
-    #[default]
     Source,
-    /// Play straight to the default output.
+    /// Play to an output device.
+    #[default]
     Playback,
 }
 
@@ -51,13 +53,21 @@ pub struct Receive {
     /// Only accept this sender (host or IP). Empty accepts anyone.
     pub from: String,
     pub mode: ReceiveMode,
+    /// PipeWire node name to play to in playback mode. Empty is the default output.
+    pub output: String,
     /// Buffered audio. Raise it for internet links.
     pub latency_ms: u32,
 }
 
 impl Default for Receive {
     fn default() -> Self {
-        Self { stream: "Stream1".into(), from: String::new(), mode: ReceiveMode::Source, latency_ms: 60 }
+        Self {
+            stream: "Stream1".into(),
+            from: String::new(),
+            mode: ReceiveMode::Playback,
+            output: String::new(),
+            latency_ms: 60,
+        }
     }
 }
 
@@ -67,6 +77,9 @@ pub struct Send {
     pub stream: String,
     /// "host" or "host:port".
     pub to: String,
+    /// Empty: a virtual output. "monitor:NODE": what that output plays.
+    /// "source:NODE": that microphone.
+    pub capture: String,
     pub rate: u32,
     pub channels: u16,
     /// u8, i16, i24, i32, f32 or f64.
@@ -75,8 +88,22 @@ pub struct Send {
 
 impl Default for Send {
     fn default() -> Self {
-        Self { stream: "Stream1".into(), to: String::new(), rate: 48000, channels: 2, format: "i16".into() }
+        Self {
+            stream: "Stream1".into(),
+            to: String::new(),
+            capture: String::new(),
+            rate: 48000,
+            channels: 2,
+            format: "i16".into(),
+        }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Capture<'a> {
+    VirtualSink,
+    Monitor(&'a str),
+    Source(&'a str),
 }
 
 pub fn sample_format(s: &str) -> Option<SampleFormat> {
@@ -94,6 +121,15 @@ impl Send {
             return Err(format!("{} channels is not supported", self.channels));
         }
         Ok(fmt)
+    }
+
+    pub fn capture(&self) -> Result<Capture<'_>, String> {
+        match self.capture.split_once(':') {
+            None if self.capture.is_empty() => Ok(Capture::VirtualSink),
+            Some(("monitor", node)) if !node.is_empty() => Ok(Capture::Monitor(node)),
+            Some(("source", node)) if !node.is_empty() => Ok(Capture::Source(node)),
+            _ => Err(format!("capture {:?} must be empty, monitor:NODE or source:NODE", self.capture)),
+        }
     }
 
     pub fn target(&self) -> String {
@@ -134,6 +170,7 @@ impl Config {
                 return Err(format!("send stream {:?} has no destination", s.stream));
             }
             s.audio_format()?;
+            s.capture()?;
         }
         Ok(())
     }
@@ -176,17 +213,60 @@ pub fn status_path() -> PathBuf {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Status {
     pub error: Option<String>,
+    /// Configured receive streams first, then send streams, in config order.
     pub streams: Vec<StreamStatus>,
+    /// Streams arriving on the port, whether or not they are configured.
+    pub incoming: Vec<Incoming>,
+    /// Audio devices of this machine.
+    pub devices: Vec<Device>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct StreamStatus {
     pub label: String,
     pub detail: String,
+    pub active: bool,
     pub packets: u64,
     pub lost: u64,
+    /// Peak sample (0..1) since the previous update.
+    pub level: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Incoming {
+    pub stream: String,
+    pub from: String,
+    pub rate: u32,
+    pub channels: u16,
+    pub accepted: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum DeviceKind {
+    Output,
+    Input,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Device {
+    pub kind: DeviceKind,
+    /// PipeWire node name, stable across restarts.
+    pub name: String,
+    pub description: String,
+}
+
+pub fn read_status() -> Option<Status> {
+    let path = status_path();
+    // The daemon rewrites it several times a second, so an old file means it is gone.
+    let modified = std::fs::metadata(&path).ok()?.modified().ok()?;
+    if modified.elapsed().unwrap_or_default() > std::time::Duration::from_secs(4) {
+        return None;
+    }
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
 #[cfg(test)]
@@ -198,6 +278,15 @@ mod tests {
         let c = Config::default();
         c.validate().unwrap();
         assert_eq!(toml::from_str::<Config>(&toml::to_string(&c).unwrap()).unwrap(), c);
+    }
+
+    #[test]
+    fn capture_syntax() {
+        let c = |v: &str| Send { capture: v.into(), ..Default::default() };
+        assert_eq!(c("").capture(), Ok(Capture::VirtualSink));
+        assert_eq!(c("monitor:a.b").capture(), Ok(Capture::Monitor("a.b")));
+        assert_eq!(c("source:mic").capture(), Ok(Capture::Source("mic")));
+        assert!(c("monitor:").capture().is_err() && c("speakers").capture().is_err());
     }
 
     #[test]

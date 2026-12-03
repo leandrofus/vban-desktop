@@ -1,0 +1,134 @@
+---
+import { installPlan, type Release, type System } from '../release'
+import type { Strings } from '../i18n'
+import { REPO_URL } from '../paths'
+import Icon from './Icon.astro'
+
+interface Props {
+  t: Strings
+  release: Release | null
+}
+const { t, release } = Astro.props
+
+const systems: { id: System; label: string; shell: string }[] = [
+  { id: 'apt', label: 'Debian · Ubuntu', shell: 'bash · curl' },
+  { id: 'dnf', label: 'Fedora · RHEL', shell: 'bash · curl' },
+  { id: 'pacman', label: 'Arch Linux', shell: 'bash · curl' },
+  { id: 'windows', label: 'Windows', shell: 'PowerShell' },
+  { id: 'portable', label: t.portableLabel, shell: 'bash · curl' },
+]
+
+const variants = release
+  ? systems.map((s) => ({
+      ...s,
+      plan: installPlan(release, s.id),
+    }))
+  : []
+---
+<div class="wrap install">
+  <div class="panel" data-install>
+    <h2>{t.installTitle}</h2>
+    <p>{t.installSub}</p>
+    {release ? (
+      <>
+        <div class="tabs">
+          <div class="systems" role="tablist" aria-label={t.system}>
+            {systems.map((s, i) => (
+              <button type="button" role="tab" data-sys={s.id} aria-selected={i === 0 ? 'true' : 'false'}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div class="cmd">
+          <div class="term-bar">
+            <div class="term-meta">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="term-shell" data-shell>{systems[0].shell}</span>
+            </div>
+            <button class="copy" type="button" data-copy data-label={t.copy} data-done={t.copied}>{t.copy}</button>
+          </div>
+          {variants.map((v, i) => (
+            <pre
+              data-sys={v.id}
+              data-shell={v.shell}
+              data-kind={v.plan?.kind ?? 'linux-pkg'}
+              data-text={v.plan?.lines.join('\n') ?? ''}
+              data-url={v.plan?.downloadUrl ?? ''}
+              data-file={v.plan?.assetName ?? ''}
+              hidden={i !== 0}
+            >{v.plan ? v.plan.lines.map((l, j) => <>{j > 0 && '\n'}<span class="p">{v.plan!.prompt}</span>{l}</>) : <span set:html={t.noRelease} />}</pre>
+          ))}
+        </div>
+        <p class="after" data-after="linux-pkg" set:html={t.afterLinuxPkg} />
+        <p class="after" data-after="windows" hidden set:html={t.afterWindows} />
+        <p class="after" data-after="portable" hidden set:html={t.afterPortable} />
+        <div class="install-links">
+          <a data-direct href={variants[0]?.plan?.downloadUrl ?? `${REPO_URL}/releases`}>
+            <Icon name="download" />
+            <span>{t.directDownload}</span>
+            <code data-direct-name>{variants[0]?.plan?.assetName ?? ''}</code>
+          </a>
+          <span class="grow"></span>
+          <a href={`${REPO_URL}/releases`}>{t.allReleases} →</a>
+        </div>
+      </>
+    ) : (
+      <p class="after" set:html={t.noRelease} />
+    )}
+  </div>
+</div>
+
+<script>
+  const root = document.querySelector<HTMLElement>('[data-install]')
+  if (root) {
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+    const copy = root.querySelector<HTMLButtonElement>('[data-copy]')!
+    const shellLabel = root.querySelector<HTMLElement>('[data-shell]')
+    const direct = root.querySelector<HTMLAnchorElement>('[data-direct]')
+    const directName = root.querySelector<HTMLElement>('[data-direct-name]')
+
+    const ua = navigator.userAgent
+    let sys = /Windows/.test(ua) ? 'windows' : 'apt'
+
+    const show = () => {
+      tabs.forEach((b) => b.setAttribute('aria-selected', String(b.dataset.sys === sys)))
+      root.querySelectorAll<HTMLElement>('pre[data-sys]').forEach((p) => {
+        p.hidden = p.dataset.sys !== sys
+      })
+      const active = root.querySelector<HTMLElement>('pre[data-sys]:not([hidden])')
+      const kind = active?.dataset.kind ?? 'linux-pkg'
+      root.querySelectorAll<HTMLElement>('[data-after]').forEach((p) => {
+        p.hidden = p.dataset.after !== kind
+      })
+      if (shellLabel && active?.dataset.shell) shellLabel.textContent = active.dataset.shell
+      if (direct && active?.dataset.url) {
+        direct.href = active.dataset.url
+        direct.hidden = false
+        if (directName) directName.textContent = active.dataset.file ?? ''
+      } else if (direct) {
+        direct.hidden = true
+      }
+      copy.hidden = !active?.dataset.text
+    }
+
+    tabs.forEach((b) =>
+      b.addEventListener('click', () => {
+        sys = b.dataset.sys!
+        show()
+      }),
+    )
+
+    copy.addEventListener('click', async () => {
+      const text = root.querySelector<HTMLElement>('pre[data-sys]:not([hidden])')?.dataset.text
+      if (!text) return
+      try {
+        await navigator.clipboard.writeText(text)
+        copy.textContent = copy.dataset.done!
+        setTimeout(() => (copy.textContent = copy.dataset.label!), 1500)
+      } catch {}
+    })
+
+    show()
+  }
+</script>

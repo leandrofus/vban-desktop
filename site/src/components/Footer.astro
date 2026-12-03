@@ -1,0 +1,22 @@
+---
+import { strings, type Lang } from '../i18n'
+import { REPO_URL, assetPath, homePath } from '../paths'
+
+interface Props {
+  lang: Lang
+}
+const { lang } = Astro.props
+const t = strings[lang]
+---
+<footer class="foot">
+  <div class="wrap foot-in">
+    <a class="brand" href={homePath(lang)}>
+      <img src={assetPath('favicon.svg')} alt="" width="30" height="30" />
+      <span>VBAN Desktop</span>
+    </a>
+    <span class="grow">{t.foot}</span>
+    <a href={`${REPO_URL}/releases`}>{t.releases}</a>
+    <a href={`${REPO_URL}/issues`}>{t.issues}</a>
+    <a href={REPO_URL}>GitHub</a>
+  </div>
+</footer>

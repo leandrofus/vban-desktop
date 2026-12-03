@@ -1,0 +1,20 @@
+---
+import Base from '../layouts/Base.astro'
+import Header from '../components/Header.astro'
+import Footer from '../components/Footer.astro'
+import { LANGS, strings, type Lang } from '../i18n'
+import { homePath } from '../paths'
+
+const lang: Lang = 'es'
+const t = strings[lang]
+const alternates = Object.fromEntries(LANGS.map((l) => [l, homePath(l)])) as Record<Lang, string>
+---
+<Base lang={lang} title={`404 — VBAN Desktop`} description={t.notFoundSub} alternates={alternates}>
+  <Header lang={lang} alternates={alternates} />
+  <main class="wrap not-found">
+    <h1>{t.notFoundTitle}</h1>
+    <p>{t.notFoundSub}</p>
+    <a class="btn primary" href={homePath(lang)}>{t.backHome}</a>
+  </main>
+  <Footer lang={lang} />
+</Base>

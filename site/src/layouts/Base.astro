@@ -1,0 +1,47 @@
+---
+import '../styles/global.css'
+import '@fontsource/montserrat/700.css'
+import '@fontsource/montserrat/800.css'
+import '@fontsource/ibm-plex-sans/400.css'
+import '@fontsource/ibm-plex-sans/500.css'
+import '@fontsource/ibm-plex-sans/600.css'
+import '@fontsource/ibm-plex-mono/400.css'
+import '@fontsource/ibm-plex-mono/500.css'
+import { LANGS, type Lang } from '../i18n'
+import { assetPath } from '../paths'
+
+interface Props {
+  lang: Lang
+  title: string
+  description: string
+  alternates: Record<Lang, string>
+}
+const { lang, title, description, alternates } = Astro.props
+const canonical = new URL(alternates[lang], Astro.site)
+const ogLocale: Record<Lang, string> = { es: 'es_ES', en: 'en_US' }
+---
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#F6F7FA" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0C0E12" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/svg+xml" href={assetPath('favicon.svg')} />
+    <link rel="manifest" href={assetPath('site.webmanifest')} />
+    <link rel="canonical" href={canonical} />
+    {LANGS.map((l) => <link rel="alternate" hreflang={l} href={new URL(alternates[l], Astro.site)} />)}
+    <link rel="alternate" hreflang="x-default" href={new URL(alternates.es, Astro.site)} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:locale" content={ogLocale[lang]} />
+    {LANGS.filter((l) => l !== lang).map((l) => <meta property="og:locale:alternate" content={ogLocale[l]} />)}
+    <meta name="twitter:card" content="summary" />
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

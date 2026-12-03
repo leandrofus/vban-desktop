@@ -1,6 +1,29 @@
-# VBAN Desktop
+<p align="center">
+  <img src="packaging/linux/vban-desktop.svg" alt="VBAN Desktop" width="96">
+</p>
 
-Streams de audio [VBAN](https://vb-audio.com/Voicemeeter/vban.htm) para Linux (PipeWire) y Windows (WASAPI), escrito en Rust.
+<h1 align="center">VBAN Desktop</h1>
+
+<p align="center">
+  <a href="https://github.com/leandrofus/vban-desktop/actions/workflows/ci.yml"><img src="https://github.com/leandrofus/vban-desktop/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/leandrofus/vban-desktop/releases"><img src="https://img.shields.io/github/v/release/leandrofus/vban-desktop" alt="Versión"></a>
+  <a href="https://github.com/leandrofus/vban-desktop/blob/main/Cargo.toml"><img src="https://img.shields.io/badge/license-MIT-blue" alt="Licencia MIT"></a>
+  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/built%20with-Rust-orange" alt="Rust"></a>
+</p>
+
+<p align="center">
+  Streams de audio <a href="https://vb-audio.com/Voicemeeter/vban.htm">VBAN</a> para Linux (PipeWire) y Windows (WASAPI), escrito en Rust.
+</p>
+
+<p align="center">
+  <a href="https://leandrofus.github.io/vban-desktop/">Sitio web</a> ·
+  <a href="https://github.com/leandrofus/vban-desktop/releases">Releases</a> ·
+  <a href="#instalación">Instalación</a> ·
+  <a href="#uso-por-terminal">CLI</a> ·
+  <a href="#configuración">Configuración</a>
+</p>
+
+---
 
 - **Recepción:** suena directo por los altavoces o salida elegida (en Linux también puede crear un micrófono virtual `VBAN <stream> (receive)`; en Windows se puede enviar a un cable virtual como VB-Cable).
 - **Envío:** captura lo que suena en una salida (loopback/monitor), un micrófono o, en Linux, una salida virtual `VBAN <stream> (send)`.
@@ -8,35 +31,80 @@ Streams de audio [VBAN](https://vb-audio.com/Voicemeeter/vban.htm) para Linux (P
 
 ## Instalación
 
-Descarga el instalador para tu sistema desde [Releases](https://github.com/leandrofus/vban-desktop/releases):
+Puedes descargar cualquier paquete o instalador directamente desde [Releases](https://github.com/leandrofus/vban-desktop/releases/latest) (con `SHA256SUMS.txt` incluido) o copiar el comando para tu sistema desde el [sitio web](https://leandrofus.github.io/vban-desktop/#install).
 
-- **Debian / Ubuntu (`.deb`):** `sudo apt install ./vban-desktop_*_amd64.deb` — habilita e inicia el servicio de usuario `vband.service` automáticamente.
-- **Fedora / RHEL (`.rpm`):** `sudo dnf install ./vban-desktop-*.x86_64.rpm` — habilita e inicia `vband.service` automáticamente.
-- **Arch Linux (`.pkg.tar.zst`):** `sudo pacman -U ./vban-desktop-*.pkg.tar.zst` — habilita e inicia `vband.service` automáticamente.
-- **Windows (`-setup.exe`):** instala `vban-tray.exe` y `vband.exe`, abre el puerto UDP 6980 en el Firewall de Windows, configura el inicio automático en segundo plano y lo deja funcionando en la bandeja del sistema. También hay un `.zip` portable.
+### Linux (`curl`)
+
+```sh
+# Debian / Ubuntu (.deb)
+curl -fLO https://github.com/leandrofus/vban-desktop/releases/latest/download/vban-desktop_latest_amd64.deb
+sudo apt install ./vban-desktop_latest_amd64.deb
+
+# Fedora / RHEL (.rpm)
+curl -fLO https://github.com/leandrofus/vban-desktop/releases/latest/download/vban-desktop-latest.x86_64.rpm
+sudo dnf install ./vban-desktop-latest.x86_64.rpm
+
+# Arch Linux (.pkg.tar.zst)
+curl -fLO https://github.com/leandrofus/vban-desktop/releases/latest/download/vban-desktop-latest-x86_64.pkg.tar.zst
+sudo pacman -U ./vban-desktop-latest-x86_64.pkg.tar.zst
+```
+
+Los paquetes habilitan e inician el servicio de usuario `vband.service` automáticamente y añaden el lanzador en la bandeja del sistema.
+
+Si prefieres la versión portable sin instalar paquetes:
+
+```sh
+curl -fLO https://github.com/leandrofus/vban-desktop/releases/latest/download/vban-desktop-latest-linux-x86_64.tar.gz
+tar -xzf vban-desktop-latest-linux-x86_64.tar.gz
+./vban-desktop-*-linux-x86_64/vban-tray
+```
+
+El equipo que recibe debe permitir el puerto UDP `6980`:
+
+```sh
+sudo ufw allow 6980/udp                 # Debian / Ubuntu (UFW)
+sudo firewall-cmd --add-port=6980/udp   # Fedora / RHEL (firewalld)
+```
+
+### Windows (PowerShell)
+
+Instalador recomendado (instala `vban-tray.exe` y `vband.exe`, abre el puerto UDP `6980` en el Firewall de Windows, configura el inicio automático y lo deja en la bandeja del sistema):
+
+```powershell
+curl.exe -fLO https://github.com/leandrofus/vban-desktop/releases/latest/download/vban-desktop-latest-windows-x86_64-setup.exe
+Start-Process -Wait .\vban-desktop-latest-windows-x86_64-setup.exe
+```
+
+Versión portable (`.zip`):
+
+```powershell
+curl.exe -fLO https://github.com/leandrofus/vban-desktop/releases/latest/download/vban-desktop-latest-windows-x86_64.zip
+Expand-Archive .\vban-desktop-latest-windows-x86_64.zip -DestinationPath .\vban-desktop
+```
 
 ### Compilar desde código fuente
 
-Necesita [Rust](https://rustup.rs) 1.95 o posterior (y en Linux, PipeWire en ejecución):
+Necesita [Rust](https://rustup.rs) estable, Node.js 20+ (para la interfaz web en `crates/vban-tray/ui`) y, en Linux, PipeWire en ejecución:
 
 ```bash
 # Debian / Ubuntu
-sudo apt install build-essential pkg-config libclang-dev libpipewire-0.3-dev libxkbcommon-x11-0
-# Fedora
-sudo dnf install gcc make pkgconf-pkg-config clang-devel pipewire-devel pipewire-utils libxkbcommon-x11
+sudo apt install build-essential pkg-config libclang-dev libpipewire-0.3-dev \
+  libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
 
+# Fedora
+sudo dnf install gcc make pkgconf-pkg-config clang-devel pipewire-devel pipewire-utils \
+  webkit2gtk4.1-devel gtk3-devel libappindicator-gtk3-devel librsvg2-devel
+
+(cd crates/vban-tray/ui && npm ci && npm run build)
 cargo build --release
 ```
 
-El equipo que recibe debe permitir el puerto UDP 6980 (`sudo ufw allow 6980/udp` o
-`sudo firewall-cmd --add-port=6980/udp`).
-
-Para actualizar desde código fuente: `git pull && cargo build --release` y reinicia la aplicación.
+Para actualizar desde código fuente: `git pull`, recompila la UI y `cargo build --release`, y reinicia la aplicación.
 
 ## Uso con ventana
 
 ```bash
-./target/release/vban-tray
+vban-tray
 ```
 
 Abre la ventana y deja un icono en la bandeja. En GNOME el icono necesita la extensión AppIndicator;
@@ -51,7 +119,7 @@ El medidor distingue entre no recibir nada, recibir silencio y recibir audio.
 ## Uso por terminal
 
 ```bash
-vband &                                  # el servicio
+vband &                                  # el servicio (ya activo si instalaste el paquete)
 vband devices                            # salidas y micrófonos
 vband send mica --to 10.0.0.5 --monitor NOMBRE_DE_SALIDA
 vband receive mica --from 10.0.0.2 --output NOMBRE_DE_SALIDA --latency 150
@@ -59,8 +127,6 @@ vband status                             # niveles, paquetes y streams entrantes
 vband remove send mica
 vband discover                           # equipos VBAN en la red local
 ```
-
-(`vband` está en `./target/release/`.)
 
 ## Configuración
 
@@ -114,7 +180,8 @@ El nombre puesto en `from` se resuelve al cargar la configuración; el de `to`, 
 - `crates/vban-proto`: protocolo, reordenado y deriva (sin E/S)
 - `crates/vban-common`: configuración y estado
 - `crates/vband`: servicio (red, PipeWire en Linux y WASAPI en Windows)
-- `crates/vban-tray`: bandeja y ventana
+- `crates/vban-tray`: bandeja y ventana (Tauri v2)
+- `site/`: página del proyecto en Astro (GitHub Pages)
 
 ## Licencia
 

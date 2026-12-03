@@ -1,0 +1,54 @@
+---
+import Icon from './Icon.astro'
+import { LANGS, langName, strings, type Lang } from '../i18n'
+import { REPO_URL, assetPath, homePath } from '../paths'
+
+interface Props {
+  lang: Lang
+  alternates: Record<Lang, string>
+  onHero?: boolean
+}
+const { lang, alternates, onHero = false } = Astro.props
+const t = strings[lang]
+---
+<header class:list={['top', { 'on-hero': onHero }]}>
+  <nav class="wrap bar" aria-label={t.nav}>
+    <a class="brand" href={homePath(lang)}>
+      <img src={assetPath('favicon.svg')} alt="" width="34" height="34" />
+      <span>VBAN Desktop</span>
+    </a>
+    <span class="grow"></span>
+    <a href="#install">{t.install}</a>
+    <a class="hide-sm" href="#usage">{t.usage}</a>
+    <a class="hide-sm" href={`${REPO_URL}/releases`}>{t.releases}</a>
+    <a href={REPO_URL} aria-label="GitHub"><Icon name="github" /></a>
+    <details class="langmenu">
+      <summary>
+        <Icon name="globe" />
+        <span class="lang-name">{langName[lang]}</span><span class="lang-code">{lang.toUpperCase()}</span>
+        <span class="chev"><Icon name="chevron" /></span>
+      </summary>
+      <ul>
+        {LANGS.map((l) => (
+          <li>
+            <a href={alternates[l]} hreflang={l} lang={l} aria-current={l === lang ? 'true' : undefined}>
+              {langName[l]}{l === lang && <Icon name="check" />}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </details>
+  </nav>
+</header>
+<script>
+  const menu = document.querySelector<HTMLDetailsElement>('.langmenu')
+  document.addEventListener('click', (e) => {
+    if (menu?.open && !menu.contains(e.target as Node)) menu.open = false
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && menu?.open) {
+      menu.open = false
+      menu.querySelector('summary')?.focus()
+    }
+  })
+</script>

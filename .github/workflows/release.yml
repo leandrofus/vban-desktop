@@ -87,6 +87,12 @@ jobs:
           nfpm pkg --config packaging/nfpm.yaml --packager rpm --target release-out/
           nfpm pkg --config packaging/nfpm.yaml --packager archlinux --target release-out/
 
+          # Version-less "latest" copies so releases/latest/download/<name> always serves the newest release
+          cp "release-out/${STAGE}.tar.gz" "release-out/vban-desktop-latest-linux-x86_64.tar.gz"
+          cp release-out/vban-desktop_*_amd64.deb "release-out/vban-desktop_latest_amd64.deb"
+          cp release-out/vban-desktop-*.x86_64.rpm "release-out/vban-desktop-latest.x86_64.rpm"
+          cp release-out/vban-desktop-*-x86_64.pkg.tar.zst "release-out/vban-desktop-latest-x86_64.pkg.tar.zst"
+
           (cd release-out && sha256sum * > ../SHA256SUMS-linux.txt && mv ../SHA256SUMS-linux.txt .)
           ls -lh release-out/
 
@@ -121,6 +127,10 @@ jobs:
 
           $outInstaller = Join-Path (Resolve-Path release-out).Path "vban-desktop-$tag-windows-x86_64-setup.exe"
           & $makensis "/DVERSION=$version" "/DOUTFILE=$outInstaller" "packaging\windows\installer.nsi"
+
+          # Version-less "latest" copies for stable download URLs
+          Copy-Item "release-out\$stage.zip" "release-out\vban-desktop-latest-windows-x86_64.zip"
+          Copy-Item $outInstaller "release-out\vban-desktop-latest-windows-x86_64-setup.exe"
 
           Push-Location release-out
           $files = Get-ChildItem -File

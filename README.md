@@ -6,32 +6,32 @@
 
 <p align="center">
   <a href="https://github.com/leandrofus/vban-desktop/actions/workflows/ci.yml"><img src="https://github.com/leandrofus/vban-desktop/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/leandrofus/vban-desktop/releases"><img src="https://img.shields.io/github/v/release/leandrofus/vban-desktop" alt="Versión"></a>
-  <a href="https://github.com/leandrofus/vban-desktop/blob/main/Cargo.toml"><img src="https://img.shields.io/badge/license-MIT-blue" alt="Licencia MIT"></a>
+  <a href="https://github.com/leandrofus/vban-desktop/releases"><img src="https://img.shields.io/github/v/release/leandrofus/vban-desktop" alt="Release"></a>
+  <a href="https://github.com/leandrofus/vban-desktop/blob/main/Cargo.toml"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
   <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/built%20with-Rust-orange" alt="Rust"></a>
 </p>
 
 <p align="center">
-  Streams de audio <a href="https://vb-audio.com/Voicemeeter/vban.htm">VBAN</a> para Linux (PipeWire) y Windows (WASAPI), escrito en Rust.
+  <a href="https://vb-audio.com/Voicemeeter/vban.htm">VBAN</a> audio streams for Linux (PipeWire) and Windows (WASAPI), written in Rust.
 </p>
 
 <p align="center">
-  <a href="https://leandrofus.github.io/vban-desktop/">Sitio web</a> ·
+  <a href="https://leandrofus.github.io/vban-desktop/">Website</a> ·
   <a href="https://github.com/leandrofus/vban-desktop/releases">Releases</a> ·
-  <a href="#instalación">Instalación</a> ·
-  <a href="#uso-por-terminal">CLI</a> ·
-  <a href="#configuración">Configuración</a>
+  <a href="#installation">Installation</a> ·
+  <a href="#cli-usage">CLI</a> ·
+  <a href="#configuration">Configuration</a>
 </p>
 
 ---
 
-- **Recepción:** suena directo por los altavoces o salida elegida (en Linux también puede crear un micrófono virtual `VBAN <stream> (receive)`; en Windows se puede enviar a un cable virtual como VB-Cable).
-- **Envío:** captura lo que suena en una salida (loopback/monitor), un micrófono o, en Linux, una salida virtual `VBAN <stream> (send)`.
-- **Internet:** reordenado de paquetes, relleno de pérdidas con silencio, búfer configurable y compensación de deriva de reloj.
+- **Receive:** plays straight through your speakers or chosen output (on Linux it can also create a virtual microphone `VBAN <stream> (receive)`; on Windows you can route it to a virtual cable such as VB-Cable).
+- **Send:** captures what is playing on an output (loopback/monitor), a microphone, or, on Linux, a virtual output `VBAN <stream> (send)`.
+- **Internet:** packet reordering, silence fill on packet loss, configurable buffer, and clock-drift compensation.
 
-## Instalación
+## Installation
 
-Puedes descargar cualquier paquete o instalador directamente desde [Releases](https://github.com/leandrofus/vban-desktop/releases/latest) (con `SHA256SUMS.txt` incluido) o copiar el comando para tu sistema desde el [sitio web](https://leandrofus.github.io/vban-desktop/#install).
+You can download any package or installer directly from [Releases](https://github.com/leandrofus/vban-desktop/releases/latest) (including `SHA256SUMS.txt`) or copy the install command for your system from the [website](https://leandrofus.github.io/vban-desktop/#install).
 
 ### Linux (`curl`)
 
@@ -49,9 +49,9 @@ curl -fLO https://github.com/leandrofus/vban-desktop/releases/latest/download/vb
 sudo pacman -U ./vban-desktop-latest-x86_64.pkg.tar.zst
 ```
 
-Los paquetes habilitan e inician el servicio de usuario `vband.service` automáticamente y añaden el lanzador en la bandeja del sistema.
+The packages automatically enable and start the `vband.service` user service and add the system tray launcher.
 
-Si prefieres la versión portable sin instalar paquetes:
+If you prefer the portable build without installing packages:
 
 ```sh
 curl -fLO https://github.com/leandrofus/vban-desktop/releases/latest/download/vban-desktop-latest-linux-x86_64.tar.gz
@@ -59,7 +59,7 @@ tar -xzf vban-desktop-latest-linux-x86_64.tar.gz
 ./vban-desktop-*-linux-x86_64/vban-tray
 ```
 
-El equipo que recibe debe permitir el puerto UDP `6980`:
+The receiving machine must allow UDP port `6980`:
 
 ```sh
 sudo ufw allow 6980/udp                 # Debian / Ubuntu (UFW)
@@ -68,23 +68,23 @@ sudo firewall-cmd --add-port=6980/udp   # Fedora / RHEL (firewalld)
 
 ### Windows (PowerShell)
 
-Instalador recomendado (instala `vban-tray.exe` y `vband.exe`, abre el puerto UDP `6980` en el Firewall de Windows, configura el inicio automático y lo deja en la bandeja del sistema):
+Recommended installer (installs `vban-tray.exe` and `vband.exe`, opens UDP port `6980` in Windows Firewall, sets up autostart, and places the app in the system tray):
 
 ```powershell
 curl.exe -fLO https://github.com/leandrofus/vban-desktop/releases/latest/download/vban-desktop-latest-windows-x86_64-setup.exe
 Start-Process -Wait .\vban-desktop-latest-windows-x86_64-setup.exe
 ```
 
-Versión portable (`.zip`):
+Portable version (`.zip`):
 
 ```powershell
 curl.exe -fLO https://github.com/leandrofus/vban-desktop/releases/latest/download/vban-desktop-latest-windows-x86_64.zip
 Expand-Archive .\vban-desktop-latest-windows-x86_64.zip -DestinationPath .\vban-desktop
 ```
 
-### Compilar desde código fuente
+### Build from source
 
-Necesita [Rust](https://rustup.rs) estable, Node.js 20+ (para la interfaz web en `crates/vban-tray/ui`) y, en Linux, PipeWire en ejecución:
+Requires stable [Rust](https://rustup.rs), Node.js 20+ (for the web UI in `crates/vban-tray/ui`), and a running PipeWire instance on Linux:
 
 ```bash
 # Debian / Ubuntu
@@ -99,90 +99,90 @@ sudo dnf install gcc make pkgconf-pkg-config clang-devel pipewire-devel pipewire
 cargo build --release
 ```
 
-Para actualizar desde código fuente: `git pull`, recompila la UI y `cargo build --release`, y reinicia la aplicación.
+To update from source: run `git pull`, rebuild the UI and `cargo build --release`, and restart the application.
 
-## Uso con ventana
+## Desktop app
 
 ```bash
 vban-tray
 ```
 
-Abre la ventana y deja un icono en la bandeja. En GNOME el icono necesita la extensión AppIndicator;
-sin ella solo se abre la ventana, y al cerrarla se detiene el servicio que ella haya arrancado.
+Opens the window and adds a system tray icon. On GNOME, the tray icon requires the AppIndicator extension;
+without it, only the window opens, and closing it stops any daemon instance it started.
 
-- **Enviar:** elige qué capturar (lo que suena en una salida, un micrófono o la salida virtual VBAN),
-  el destino y el nombre del stream.
-- **Recibir:** los streams que llegan aparecen en "Llegando ahora"; pulsa "Recibir este" y elige la salida.
+- **Send:** choose what to capture (what plays on an output, a microphone, or the virtual VBAN output),
+  the destination, and the stream name.
+- **Receive:** incoming streams appear under "Incoming now (unconfigured)"; click "Receive" and pick an output.
 
-El medidor distingue entre no recibir nada, recibir silencio y recibir audio.
+The level meter distinguishes between no signal, silence, and audio.
 
-## Uso por terminal
+## CLI usage
 
 ```bash
-vband &                                  # el servicio (ya activo si instalaste el paquete)
-vband devices                            # salidas y micrófonos
-vband send mica --to 10.0.0.5 --monitor NOMBRE_DE_SALIDA
-vband receive mica --from 10.0.0.2 --output NOMBRE_DE_SALIDA --latency 150
-vband status                             # niveles, paquetes y streams entrantes
+vband &                                  # background daemon (already running if installed via package)
+vband devices                            # outputs and microphones
+vband send mica --to 10.0.0.5 --monitor OUTPUT_NAME
+vband receive mica --from 10.0.0.2 --output OUTPUT_NAME --latency 150
+vband status                             # levels, packets, and incoming streams
 vband remove send mica
-vband discover                           # equipos VBAN en la red local
+vband discover                           # VBAN devices on the local network
 ```
 
-## Configuración
+## Configuration
 
 - **Linux:** `~/.config/vban-desktop/config.toml`
 - **Windows:** `%APPDATA%\vban-desktop\config.toml`
 
-La escriben la ventana y los comandos; el servicio la relee sola.
+Managed by both the desktop app and the CLI; the daemon reloads changes automatically.
 
 ```toml
-name = "mi-equipo"
+name = "my-pc"
 port = 6980
 
 [[receive]]
 stream = "mica"
-from = "192.168.1.20"   # vacío = acepta cualquier origen
-mode = "playback"       # "playback" (sonido) o "source" (micrófono virtual)
-output = ""             # nombre de la salida; vacío = predeterminada
-latency_ms = 60         # en internet, prueba 150-300
+from = "192.168.1.20"   # empty = accept from any source
+mode = "playback"       # "playback" (speakers/output) or "source" (virtual microphone)
+output = ""             # output device name; empty = default
+latency_ms = 60         # over the internet, try 150-300
 
 [[send]]
-stream = "Escritorio"
+stream = "Desktop"
 to = "192.168.1.20:6980"
-capture = ""            # vacío = salida virtual; "monitor:NOMBRE" o "source:NOMBRE"
+capture = ""            # empty = virtual output; "monitor:NAME" or "source:NAME"
 rate = 48000
 channels = 2
 format = "i16"          # u8, i16, i24, i32, f32, f64
 ```
 
-## Por internet
+## Over the internet
 
-VBAN no tiene cifrado ni autenticación. Rellenar `from` filtra por IP, pero una IP se puede falsificar.
-Lo recomendable es una VPN (Tailscale, WireGuard). Sin ella hay que redirigir el puerto UDP en el router del receptor.
-El nombre puesto en `from` se resuelve al cargar la configuración; el de `to`, cada 30 segundos.
+VBAN has no encryption or authentication. Setting `from` filters by IP address, but IPs can be spoofed.
+A VPN (Tailscale, WireGuard) is recommended. Without one, forward the UDP port on the receiver's router.
+Hostnames in `from` are resolved when the configuration loads; hostnames in `to` are re-resolved every 30 seconds.
 
-## Compatibilidad
+## Compatibility
 
-| Parte de VBAN | Estado |
+| VBAN feature | Status |
 |---|---|
-| Audio PCM: 8, 16, 24, 32 bits, float 32 y 64 | Sí |
-| Las 21 frecuencias de muestreo | Sí (el protocolo) |
-| Canales | Hasta 64 |
-| Identificación (PING0) | Sí |
-| Enteros de 10 y 12 bits | No: la especificación no define su empaquetado |
-| Códecs VBCA / VBCV | No |
-| Serial/MIDI, texto, chat, RT-Packet | Todavía no |
+| PCM audio: 8, 16, 24, 32-bit, float 32 and 64 | Yes |
+| All 21 sample rates | Yes (protocol) |
+| Channels | Up to 64 |
+| Discovery (PING0) | Yes |
+| 10- and 12-bit integers | No: the spec does not define their packing |
+| VBCA / VBCV codecs | No |
+| Serial/MIDI, text, chat, RT-Packet | Not yet |
 
-## Desarrollo
+## Development
 
 `cargo test` · `cargo clippy --all-targets`
 
-- `crates/vban-proto`: protocolo, reordenado y deriva (sin E/S)
-- `crates/vban-common`: configuración y estado
-- `crates/vband`: servicio (red, PipeWire en Linux y WASAPI en Windows)
-- `crates/vban-tray`: bandeja y ventana (Tauri v2)
-- `site/`: página del proyecto en Astro (GitHub Pages)
+- `crates/vban-proto`: protocol, reordering, and drift compensation (no I/O)
+- `crates/vban-common`: configuration and status
+- `crates/vband`: daemon (networking, PipeWire on Linux, WASAPI on Windows)
+- `crates/vban-tray`: system tray and desktop window (Tauri v2)
+- `site/`: project landing page in Astro (GitHub Pages)
 
-## Licencia
+## License
 
-MIT. Proyecto original en Python por Leandro Fusco.
+MIT. Original Python project by Leandro Fusco.

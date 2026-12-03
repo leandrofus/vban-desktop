@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/leandrofus/vban-desktop/actions/workflows/ci.yml"><img src="https://github.com/leandrofus/vban-desktop/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/leandrofus/vban-desktop/releases"><img src="https://img.shields.io/github/v/release/leandrofus/vban-desktop" alt="Release"></a>
-  <a href="https://github.com/leandrofus/vban-desktop/blob/main/Cargo.toml"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
+  <a href="https://github.com/leandrofus/vban-desktop/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
   <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/built%20with-Rust-orange" alt="Rust"></a>
 </p>
 
@@ -183,6 +183,8 @@ Hostnames in `from` are resolved when the configuration loads; hostnames in `to`
 - `crates/vban-tray`: system tray and desktop window (Tauri v2)
 - `site/`: project landing page in Astro (GitHub Pages)
 
+See [ARCHITECTURE.md](ARCHITECTURE.md) for how the workspace is structured and [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines.
+
 ## License
 
-MIT.
+[MIT](LICENSE).

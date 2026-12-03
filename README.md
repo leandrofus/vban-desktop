@@ -185,4 +185,4 @@ Hostnames in `from` are resolved when the configuration loads; hostnames in `to`
 
 ## License
 
-MIT. Original Python project by Leandro Fusco.
+MIT.

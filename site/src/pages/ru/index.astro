@@ -1,0 +1,15 @@
+---
+import Base from '../../layouts/Base.astro'
+import Home from '../../components/Home.astro'
+import { LANGS, strings, type Lang } from '../../i18n'
+import { latestRelease } from '../../release'
+import { homePath } from '../../paths'
+
+const lang: Lang = 'ru'
+const t = strings[lang]
+const release = await latestRelease()
+const alternates = Object.fromEntries(LANGS.map((l) => [l, homePath(l)])) as Record<Lang, string>
+---
+<Base lang={lang} title={t.title} description={t.description} alternates={alternates}>
+  <Home lang={lang} release={release} />
+</Base>

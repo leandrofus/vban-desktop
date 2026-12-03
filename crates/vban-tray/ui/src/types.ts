@@ -24,6 +24,7 @@ export interface Config {
   bind: string;
   port: number;
   discoverable: boolean;
+  language?: string;
   receive: ReceiveConfig[];
   send: SendConfig[];
 }

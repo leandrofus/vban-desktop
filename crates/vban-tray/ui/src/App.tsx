@@ -3,6 +3,7 @@ import { ArrowDownToLine, ArrowUpFromLine, Play, Plus, Radio, Settings2 } from "
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ReceiveStrip } from "./components/ReceiveStrip";
 import { SendStrip } from "./components/SendStrip";
+import { LANGS, resolveLang, translations, type Lang } from "./i18n";
 import type { AppState, Config, FoundDevice, Incoming } from "./types";
 
 type Tab = "send" | "receive";
@@ -19,6 +20,13 @@ export function App() {
   const [foundDevices, setFoundDevices] = useState<FoundDevice[]>([]);
   const dirtyRef = useRef(false);
   const initializedTab = useRef(false);
+
+  const lang: Lang = resolveLang(draft?.language ?? appState?.config.language);
+  const t = translations[lang];
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   const dirty = useMemo(() => {
     if (!draft) return false;
@@ -77,15 +85,11 @@ export function App() {
 
   const handleSearch = async () => {
     setSearching(true);
-    setMessage("Buscando equipos VBAN en la red local…");
+    setMessage(t.searchingLan);
     try {
       const found = await invoke<FoundDevice[]>("discover_devices");
       setFoundDevices(found);
-      setMessage(
-        found.length === 0
-          ? "Nadie respondió en LAN. Por VPN o internet escribe la IP manualmente."
-          : `Se encontraron ${found.length} equipo(s) VBAN.`
-      );
+      setMessage(found.length === 0 ? t.noLanDevices : t.foundDevices(found.length));
     } catch (err) {
       setMessage(String(err));
     } finally {
@@ -93,11 +97,22 @@ export function App() {
     }
   };
 
+  const handleQuickToggleLang = () => {
+    if (!draft) return;
+    const nextLang: Lang = LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length];
+    const nextConfig: Config = { ...draft, language: nextLang };
+    if (dirty) {
+      setDraft(nextConfig);
+    } else {
+      persist(nextConfig);
+    }
+  };
+
   if (!appState || !draft) {
     return (
       <div className="rack-shell" style={{ alignItems: "center", justifyContent: "center" }}>
         <span className="mono" style={{ color: "var(--ink-3)", fontSize: 12 }}>
-          Cargando VBAN Desktop…
+          {t.loading}
         </span>
       </div>
     );
@@ -195,21 +210,21 @@ export function App() {
               <span className={`led ${serviceLed}`} />
               {status
                 ? status.error
-                  ? "Error en servicio"
+                  ? t.serviceError
                   : `UDP ${appState.config.port}`
-                : "Servicio detenido"}
+                : t.serviceStopped}
             </div>
           </div>
         </div>
 
-        <nav className="bus-tabs" aria-label="Dirección de audio">
+        <nav className="bus-tabs" aria-label={t.audioDirection}>
           <button
             type="button"
             className={`bus-tab${tab === "receive" ? " active" : ""}`}
             onClick={() => setTab("receive")}
           >
             <ArrowDownToLine size={14} />
-            Recibir
+            {t.receiveTab}
             <span className="tab-count">
               {enabledReceive}/{draft.receive.length}
             </span>
@@ -220,7 +235,7 @@ export function App() {
             onClick={() => setTab("send")}
           >
             <ArrowUpFromLine size={14} />
-            Enviar
+            {t.sendTab}
             <span className="tab-count">
               {enabledSend}/{draft.send.length}
             </span>
@@ -231,15 +246,25 @@ export function App() {
           {!status && (
             <button type="button" className="btn btn-primary" onClick={handleStartDaemon}>
               <Play size={13} />
-              Iniciar
+              {t.startService}
             </button>
           )}
           <button
             type="button"
+            className="btn mono"
+            onClick={handleQuickToggleLang}
+            aria-label={t.switchLanguageTitle}
+            title={t.switchLanguageTitle}
+            style={{ padding: "0 9px", fontSize: 11, fontWeight: 600 }}
+          >
+            {lang.toUpperCase()}
+          </button>
+          <button
+            type="button"
             className={`btn btn-icon${showSettings ? " btn-primary" : ""}`}
             onClick={() => setShowSettings((v) => !v)}
-            aria-label="Ajustes generales"
-            title="Ajustes generales"
+            aria-label={t.generalSettings}
+            title={t.generalSettings}
           >
             <Settings2 size={15} />
           </button>
@@ -249,14 +274,25 @@ export function App() {
       <main className="rack-body">
         {status?.error && <div className="alert-bar">{status.error}</div>}
         {appState.config_error && <div className="alert-bar">{appState.config_error}</div>}
-        {message && <div className="alert-bar" style={{ borderColor: "var(--amber-border)", background: "var(--amber-dim)", color: "var(--ink-1)" }}>{message}</div>}
+        {message && (
+          <div
+            className="alert-bar"
+            style={{
+              borderColor: "var(--amber-border)",
+              background: "var(--amber-dim)",
+              color: "var(--ink-1)",
+            }}
+          >
+            {message}
+          </div>
+        )}
 
         {showSettings && (
           <section className="settings-card">
-            <span className="section-label">Ajustes del nodo</span>
+            <span className="section-label">{t.nodeSettings}</span>
             <div className="field-grid">
               <label className="field">
-                <span className="field-label">Nombre visible en red</span>
+                <span className="field-label">{t.visibleName}</span>
                 <input
                   type="text"
                   className="jack-input"
@@ -265,7 +301,7 @@ export function App() {
                 />
               </label>
               <label className="field">
-                <span className="field-label">Puerto UDP de escucha</span>
+                <span className="field-label">{t.udpListenPort}</span>
                 <input
                   type="number"
                   min={1}
@@ -280,6 +316,19 @@ export function App() {
                   }
                 />
               </label>
+              <label className="field field-full">
+                <span className="field-label">{t.languageLabel}</span>
+                <select
+                  className="jack-select"
+                  value={draft.language ?? ""}
+                  onChange={(e) => setDraft({ ...draft, language: e.target.value })}
+                >
+                  <option value="">{t.languageAuto}</option>
+                  <option value="en">English</option>
+                  <option value="es">Español</option>
+                  <option value="ru">Русский</option>
+                </select>
+              </label>
             </div>
             <label className="checkbox-row">
               <input
@@ -287,7 +336,7 @@ export function App() {
                 checked={draft.discoverable}
                 onChange={(e) => setDraft({ ...draft, discoverable: e.target.checked })}
               />
-              Responder a búsquedas VBAN (PING0) en la red local
+              {t.discoverableLabel}
             </label>
           </section>
         )}
@@ -298,7 +347,7 @@ export function App() {
               <section className="radar-panel">
                 <div className="radar-title">
                   <Radio size={14} />
-                  Llegando ahora sin configurar
+                  {t.incomingUnconfigured}
                 </div>
                 {incomingWaiting.map((inc) => (
                   <div key={`${inc.stream}-${inc.from}`} className="radar-item">
@@ -313,7 +362,7 @@ export function App() {
                       className="btn btn-primary"
                       onClick={() => patchIncoming(inc)}
                     >
-                      Recibir
+                      {t.receiveNow}
                     </button>
                   </div>
                 ))}
@@ -321,19 +370,17 @@ export function App() {
             )}
 
             <div className="section-bar">
-              <span className="section-label">Canales de recepción</span>
+              <span className="section-label">{t.receiveChannels}</span>
               <button type="button" className="btn" onClick={addReceive}>
                 <Plus size={14} />
-                Añadir recepción
+                {t.addReceive}
               </button>
             </div>
 
             {draft.receive.length === 0 ? (
               <div className="empty-bay">
-                <strong>Sin recepciones configuradas</strong>
-                <p>
-                  Cuando otro equipo envíe audio a este puerto UDP aparecerá arriba para recibirlo con un clic, o añádelo a mano.
-                </p>
+                <strong>{t.noReceiveTitle}</strong>
+                <p>{t.noReceiveDesc}</p>
               </div>
             ) : (
               draft.receive.map((r, i) => {
@@ -341,8 +388,7 @@ export function App() {
                 const savedIdx = appState.config.receive.findIndex(
                   (x) => x.stream === r.stream && x.from === r.from
                 );
-                const streamStatus =
-                  savedIdx >= 0 ? status?.streams[savedIdx] : undefined;
+                const streamStatus = savedIdx >= 0 ? status?.streams[savedIdx] : undefined;
                 return (
                   <ReceiveStrip
                     key={key}
@@ -351,6 +397,7 @@ export function App() {
                     devices={devices}
                     platform={appState.platform}
                     expanded={expandedKey === key}
+                    t={t}
                     onToggleExpand={() => setExpandedKey(expandedKey === key ? null : key)}
                     onToggleEnabled={(enabled) => {
                       const next = {
@@ -385,19 +432,17 @@ export function App() {
         {tab === "send" && (
           <>
             <div className="section-bar">
-              <span className="section-label">Canales de envío</span>
+              <span className="section-label">{t.sendChannels}</span>
               <button type="button" className="btn" onClick={addSend}>
                 <Plus size={14} />
-                Añadir envío
+                {t.addSend}
               </button>
             </div>
 
             {draft.send.length === 0 ? (
               <div className="empty-bay">
-                <strong>Sin envíos configurados</strong>
-                <p>
-                  Captura lo que suena en tus altavoces, un micrófono o una salida virtual y envíalo por UDP a otro equipo.
-                </p>
+                <strong>{t.noSendTitle}</strong>
+                <p>{t.noSendDesc}</p>
               </div>
             ) : (
               draft.send.map((s, i) => {
@@ -420,6 +465,7 @@ export function App() {
                     expanded={expandedKey === key}
                     searching={searching}
                     foundDevices={foundDevices}
+                    t={t}
                     onToggleExpand={() => setExpandedKey(expandedKey === key ? null : key)}
                     onToggleEnabled={(enabled) => {
                       const next = {
@@ -455,7 +501,7 @@ export function App() {
 
       {dirty && (
         <footer className="save-bar">
-          <span className="save-bar-text">Hay cambios sin aplicar</span>
+          <span className="save-bar-text">{t.unsavedChanges}</span>
           <div className="save-bar-actions">
             <button
               type="button"
@@ -465,14 +511,14 @@ export function App() {
                 setMessage(null);
               }}
             >
-              Descartar
+              {t.discard}
             </button>
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => persist(draft)}
             >
-              Aplicar cambios
+              {t.applyChanges}
             </button>
           </div>
         </footer>

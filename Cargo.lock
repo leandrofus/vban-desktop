@@ -3852,7 +3852,7 @@ dependencies = [
 
 [[package]]
 name = "vban-common"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -3862,11 +3862,11 @@ dependencies = [
 
 [[package]]
 name = "vban-proto"
-version = "0.3.4"
+version = "0.3.5"
 
 [[package]]
 name = "vban-tray"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -3878,7 +3878,7 @@ dependencies = [
 
 [[package]]
 name = "vband"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "ctrlc",
  "pipewire",

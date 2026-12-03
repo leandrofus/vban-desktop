@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronUp, Radar, Trash2 } from "lucide-react";
+import type { Translations } from "../i18n";
 import type { Device, FoundDevice, SendConfig, StreamStatus } from "../types";
 import { ToggleSwitch } from "./ToggleSwitch";
 import { VuMeter } from "./VuMeter";
@@ -14,6 +15,7 @@ interface SendStripProps {
   expanded: boolean;
   searching: boolean;
   foundDevices: FoundDevice[];
+  t: Translations;
   onToggleExpand: () => void;
   onToggleEnabled: (enabled: boolean) => void;
   onChange: (next: SendConfig) => void;
@@ -21,14 +23,14 @@ interface SendStripProps {
   onSearch: () => void;
 }
 
-function captureLabel(capture: string, devices: Device[], platform: string): string {
+function captureLabel(capture: string, devices: Device[], platform: string, t: Translations): string {
   if (!capture) {
-    return platform === "windows" ? "Salida predeterminada (loopback)" : "Salida virtual VBAN";
+    return platform === "windows" ? t.defaultOutputLoopback : t.virtualOutputVban;
   }
   const [prefix, name] = capture.split(/:(.+)/);
   const dev = devices.find((d) => d.name === name);
   const label = dev ? dev.description : name;
-  return prefix === "source" ? `Mic: ${label}` : `Monitor: ${label}`;
+  return prefix === "source" ? t.micShort(label) : t.monitorShort(label);
 }
 
 export function SendStrip({
@@ -42,6 +44,7 @@ export function SendStrip({
   expanded,
   searching,
   foundDevices,
+  t,
   onToggleExpand,
   onToggleEnabled,
   onChange,
@@ -49,24 +52,21 @@ export function SendStrip({
   onSearch,
 }: SendStripProps) {
   const badge = !stream.enabled
-    ? { text: "OFF", cls: "off" }
+    ? { text: t.badgeOff, cls: "off" }
     : status?.active && status.level > 0.0001
-      ? { text: "AL AIRE", cls: "live" }
+      ? { text: t.badgeOnAir, cls: "live" }
       : status?.active
-        ? { text: "SILENCIO", cls: "silence" }
-        : { text: "ESPERA", cls: "" };
+        ? { text: t.badgeSilence, cls: "silence" }
+        : { text: t.badgeWait, cls: "" };
 
   const captureOptions = [
     {
       value: "",
-      label:
-        platform === "windows"
-          ? "Lo que suena (salida predeterminada)"
-          : "Salida virtual VBAN (elígela en los ajustes de sonido)",
+      label: platform === "windows" ? t.whatPlaysDefault : t.virtualOutputHint,
     },
     ...devices.map((d) => ({
       value: `${d.kind === "Output" ? "monitor" : "source"}:${d.name}`,
-      label: d.kind === "Output" ? `Lo que suena en: ${d.description}` : `Micrófono: ${d.description}`,
+      label: d.kind === "Output" ? t.whatPlaysOn(d.description) : t.microphone(d.description),
     })),
   ];
 
@@ -78,15 +78,16 @@ export function SendStrip({
         <ToggleSwitch
           checked={stream.enabled}
           onChange={onToggleEnabled}
-          label={`Activar envío ${stream.stream}`}
+          label={t.enableSend(stream.stream)}
+          t={t}
         />
         <div className="strip-ident">
           <div className="strip-title-row">
-            <span className="strip-name">{stream.stream || "Sin nombre"}</span>
+            <span className="strip-name">{stream.stream || t.unnamed}</span>
             <span className={`state-badge ${badge.cls}`}>{badge.text}</span>
           </div>
           <div className="strip-route mono">
-            {captureLabel(stream.capture, devices, platform)} → {stream.to || "sin destino"}
+            {captureLabel(stream.capture, devices, platform, t)} → {stream.to || t.noDestination}
           </div>
         </div>
         <div className="strip-controls">
@@ -94,8 +95,8 @@ export function SendStrip({
             type="button"
             className="btn btn-ghost btn-icon"
             onClick={onToggleExpand}
-            aria-label={expanded ? "Ocultar ajustes" : "Editar envío"}
-            title="Ajustes del stream"
+            aria-label={expanded ? t.hideSettings : t.editSend}
+            title={t.streamSettings}
           >
             {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
           </button>
@@ -103,21 +104,21 @@ export function SendStrip({
             type="button"
             className="btn btn-danger-ghost btn-icon"
             onClick={onRemove}
-            aria-label={`Eliminar envío ${stream.stream}`}
-            title="Eliminar envío"
+            aria-label={t.removeSend(stream.stream)}
+            title={t.removeSendTitle}
           >
             <Trash2 size={15} />
           </button>
         </div>
       </div>
 
-      <VuMeter status={status} enabled={stream.enabled} kind="send" />
+      <VuMeter status={status} enabled={stream.enabled} kind="send" t={t} />
 
       {expanded && (
         <div className="strip-drawer">
           <div className="field-grid">
             <label className="field">
-              <span className="field-label">Nombre del stream (máx. 16 ASCII)</span>
+              <span className="field-label">{t.streamNameMax}</span>
               <input
                 type="text"
                 maxLength={16}
@@ -128,7 +129,7 @@ export function SendStrip({
             </label>
 
             <div className="field">
-              <span className="field-label">Destino (IP o host[:puerto])</span>
+              <span className="field-label">{t.destinationHost}</span>
               <div className="input-row">
                 <input
                   type="text"
@@ -142,10 +143,10 @@ export function SendStrip({
                   className="btn"
                   disabled={searching}
                   onClick={onSearch}
-                  title="Buscar equipos VBAN en la red local"
+                  title={t.searchLanTitle}
                 >
                   <Radar size={14} />
-                  {searching ? "…" : "Buscar"}
+                  {searching ? "…" : t.search}
                 </button>
               </div>
               {foundDevices.length > 0 && (
@@ -165,14 +166,14 @@ export function SendStrip({
             </div>
 
             <label className="field field-full">
-              <span className="field-label">Fuente de audio a capturar</span>
+              <span className="field-label">{t.audioCaptureSource}</span>
               <select
                 className="jack-select"
                 value={stream.capture}
                 onChange={(e) => onChange({ ...stream, capture: e.target.value })}
               >
                 {!hasCapture && (
-                  <option value={stream.capture}>No disponible: {stream.capture}</option>
+                  <option value={stream.capture}>{t.unavailable(stream.capture)}</option>
                 )}
                 {captureOptions.map((o) => (
                   <option key={o.value} value={o.value}>
@@ -183,7 +184,7 @@ export function SendStrip({
             </label>
 
             <label className="field">
-              <span className="field-label">Frecuencia</span>
+              <span className="field-label">{t.sampleRate}</span>
               <select
                 className="jack-select mono"
                 value={stream.rate}
@@ -198,7 +199,7 @@ export function SendStrip({
             </label>
 
             <div className="field">
-              <span className="field-label">Canales y formato PCM</span>
+              <span className="field-label">{t.channelsAndFormat}</span>
               <div className="input-row">
                 <input
                   type="number"

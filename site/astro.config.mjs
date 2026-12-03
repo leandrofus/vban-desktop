@@ -19,14 +19,14 @@ export default defineConfig({
   base: '/vban-desktop',
   i18n: {
     defaultLocale: 'es',
-    locales: ['es', 'en'],
+    locales: ['es', 'en', 'ru'],
     routing: { prefixDefaultLocale: false },
   },
   integrations: [
     sitemap({
       i18n: {
         defaultLocale: 'es',
-        locales: { es: 'es-ES', en: 'en-US' },
+        locales: { es: 'es-ES', en: 'en-US', ru: 'ru-RU' },
       },
     }),
     sitemapAlias(),

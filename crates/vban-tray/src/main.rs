@@ -19,6 +19,40 @@ use vban_proto::{SampleFormat, SAMPLE_RATES};
 
 const TRAY_ID: &str = "vban-desktop-tray";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lang {
+    En,
+    Es,
+    Ru,
+}
+
+fn system_lang() -> Lang {
+    for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(val) = std::env::var(key) {
+            let lower = val.to_ascii_lowercase();
+            if !lower.is_empty() && lower != "c" && lower != "posix" {
+                if lower.starts_with("es") {
+                    return Lang::Es;
+                }
+                if lower.starts_with("ru") {
+                    return Lang::Ru;
+                }
+                return Lang::En;
+            }
+        }
+    }
+    Lang::En
+}
+
+fn resolve_lang(cfg: &Config) -> Lang {
+    match cfg.language.trim().to_ascii_lowercase().as_str() {
+        "es" => Lang::Es,
+        "ru" => Lang::Ru,
+        "en" => Lang::En,
+        _ => system_lang(),
+    }
+}
+
 fn sibling(name: &str) -> PathBuf {
     let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     match std::env::current_exe() {
@@ -43,7 +77,11 @@ impl Daemon {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        let child = cmd.spawn().map_err(|e| format!("No se pudo iniciar vband: {e}"))?;
+        let child = cmd.spawn().map_err(|e| match system_lang() {
+            Lang::Es => format!("No se pudo iniciar vband: {e}"),
+            Lang::Ru => format!("Не удалось запустить vband: {e}"),
+            Lang::En => format!("Could not start vband: {e}"),
+        })?;
         self.0 = Some(child);
         Ok(())
     }
@@ -107,7 +145,14 @@ fn load_config() -> (Config, Option<String>) {
     }
     match Config::load(&path) {
         Ok(c) => (c, None),
-        Err(e) => (Config::default(), Some(format!("No se pudo leer la configuración: {e}"))),
+        Err(e) => {
+            let msg = match system_lang() {
+                Lang::Es => format!("No se pudo leer la configuración: {e}"),
+                Lang::Ru => format!("Не удалось прочитать конфигурацию: {e}"),
+                Lang::En => format!("Could not read configuration: {e}"),
+            };
+            (Config::default(), Some(msg))
+        }
     }
 }
 
@@ -163,6 +208,11 @@ async fn discover_devices() -> Result<Vec<FoundDevice>, String> {
 
 fn tray_signature(cfg: &Config, status: Option<&Status>) -> String {
     let mut sig = String::new();
+    sig.push_str(match resolve_lang(cfg) {
+        Lang::Es => "lang:es;",
+        Lang::Ru => "lang:ru;",
+        Lang::En => "lang:en;",
+    });
     match status {
         None => sig.push_str("stopped;"),
         Some(s) if s.error.is_some() => {
@@ -185,11 +235,16 @@ fn tray_signature(cfg: &Config, status: Option<&Status>) -> String {
 
 fn build_tray_menu(app: &AppHandle, cfg: &Config, status: Option<&Status>) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
+    let lang = resolve_lang(cfg);
 
-    let header_text = match status {
-        None => "Servicio detenido".to_string(),
-        Some(s) if s.error.is_some() => format!("Error: {}", s.error.as_deref().unwrap_or("")),
-        Some(_) => format!("Servicio activo · UDP {}", cfg.port),
+    let header_text = match (status, lang) {
+        (None, Lang::Es) => "Servicio detenido".to_string(),
+        (None, Lang::Ru) => "Служба остановлена".to_string(),
+        (None, Lang::En) => "Service stopped".to_string(),
+        (Some(s), _) if s.error.is_some() => format!("Error: {}", s.error.as_deref().unwrap_or("")),
+        (Some(_), Lang::Es) => format!("Servicio activo · UDP {}", cfg.port),
+        (Some(_), Lang::Ru) => format!("Служба активна · UDP {}", cfg.port),
+        (Some(_), Lang::En) => format!("Service running · UDP {}", cfg.port),
     };
     menu.append(&MenuItem::with_id(app, "status", header_text, false, None::<&str>)?)?;
 
@@ -199,35 +254,90 @@ fn build_tray_menu(app: &AppHandle, cfg: &Config, status: Option<&Status>) -> ta
 
     for (i, r) in cfg.receive.iter().enumerate() {
         let active = status.and_then(|s| s.streams.get(i)).is_some_and(|st| st.active);
-        let state = if !r.enabled {
-            "apagado"
-        } else if active {
-            "activo"
-        } else {
-            "esperando"
+        let (prefix, state) = match lang {
+            Lang::Es => (
+                "Recibir",
+                if !r.enabled {
+                    "apagado"
+                } else if active {
+                    "activo"
+                } else {
+                    "esperando"
+                },
+            ),
+            Lang::Ru => (
+                "Приём",
+                if !r.enabled {
+                    "выкл."
+                } else if active {
+                    "активен"
+                } else {
+                    "ожидание"
+                },
+            ),
+            Lang::En => (
+                "Receive",
+                if !r.enabled {
+                    "off"
+                } else if active {
+                    "active"
+                } else {
+                    "waiting"
+                },
+            ),
         };
-        let label = format!("Recibir · {} ({state})", r.stream);
+        let label = format!("{prefix} · {} ({state})", r.stream);
         let item = CheckMenuItem::with_id(app, format!("toggle:receive:{i}"), label, true, r.enabled, None::<&str>)?;
         menu.append(&item)?;
     }
 
     for (i, s) in cfg.send.iter().enumerate() {
         let active = status.and_then(|st| st.streams.get(cfg.receive.len() + i)).is_some_and(|st| st.active);
-        let state = if !s.enabled {
-            "apagado"
-        } else if active {
-            "enviando"
-        } else {
-            "esperando"
+        let (prefix, state) = match lang {
+            Lang::Es => (
+                "Enviar",
+                if !s.enabled {
+                    "apagado"
+                } else if active {
+                    "enviando"
+                } else {
+                    "esperando"
+                },
+            ),
+            Lang::Ru => (
+                "Отправка",
+                if !s.enabled {
+                    "выкл."
+                } else if active {
+                    "передача"
+                } else {
+                    "ожидание"
+                },
+            ),
+            Lang::En => (
+                "Send",
+                if !s.enabled {
+                    "off"
+                } else if active {
+                    "sending"
+                } else {
+                    "waiting"
+                },
+            ),
         };
-        let label = format!("Enviar · {} ({state})", s.stream);
+        let label = format!("{prefix} · {} ({state})", s.stream);
         let item = CheckMenuItem::with_id(app, format!("toggle:send:{i}"), label, true, s.enabled, None::<&str>)?;
         menu.append(&item)?;
     }
 
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, "open", "Abrir VBAN Desktop…", true, None::<&str>)?)?;
-    menu.append(&MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?)?;
+    let (open_label, quit_label) = match lang {
+        Lang::Es => ("Abrir VBAN Desktop…", "Salir"),
+        Lang::Ru => ("Открыть VBAN Desktop…", "Выход"),
+        Lang::En => ("Open VBAN Desktop…", "Quit"),
+    };
+    menu.append(&MenuItem::with_id(app, "open", open_label, true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "quit", quit_label, true, None::<&str>)?)?;
     Ok(menu)
 }
 

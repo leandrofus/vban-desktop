@@ -19,6 +19,9 @@ pub struct Config {
     pub port: u16,
     /// Answer VBAN identification pings.
     pub discoverable: bool,
+    /// UI and tray language ("en", "es", or empty for system auto-detect).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub language: String,
     pub receive: Vec<Receive>,
     pub send: Vec<Send>,
 }
@@ -30,6 +33,7 @@ impl Default for Config {
             bind: "0.0.0.0".into(),
             port: DEFAULT_PORT,
             discoverable: true,
+            language: String::new(),
             receive: Vec::new(),
             send: Vec::new(),
         }

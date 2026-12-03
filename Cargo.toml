@@ -4,7 +4,7 @@ members = ["crates/vban-proto", "crates/vban-common", "crates/vband", "crates/vb
 
 [workspace.package]
 edition = "2021"
-version = "0.3.4"
+version = "0.3.5"
 license = "MIT"
 
 [workspace.lints.rust]

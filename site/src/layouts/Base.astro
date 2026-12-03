@@ -18,7 +18,7 @@ interface Props {
 }
 const { lang, title, description, alternates } = Astro.props
 const canonical = new URL(alternates[lang], Astro.site)
-const ogLocale: Record<Lang, string> = { es: 'es_ES', en: 'en_US' }
+const ogLocale: Record<Lang, string> = { es: 'es_ES', en: 'en_US', ru: 'ru_RU' }
 ---
 <!doctype html>
 <html lang={lang}>
